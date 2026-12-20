@@ -470,6 +470,10 @@ pub mod proto {
         Payload::Ping(pcs_proto::shared::PingRequest {})
     }
 
+    pub fn enter_bootloader() -> Payload {
+        Payload::EnterBootloaderRequest(pcs_proto::shared::EnterBootloaderRequest {})
+    }
+
     /// A WatchRequest over (address, size, period_cycles) triples.
     pub fn watch_request(request_id: u32, watches: &[(u32, u32, u32)]) -> Vec<u8> {
         let watches = watches

@@ -237,3 +237,17 @@ fn identity_gate_is_exact_equality() {
     ));
     assert!(!firmware::identity_matches("", "6bded7b9907a"));
 }
+
+// [test->app~conn_005~1] the image taken from the firmware ELF is the build's
+// own flash binary, byte for byte (skips when the ARM build is absent).
+#[test]
+fn the_image_equals_the_builds_flash_binary() {
+    let build = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../build/arm-fw/src");
+    let (elf, bin) = (build.join("pcs_bldc_fw.elf"), build.join("pcs_bldc_fw.bin"));
+    if !elf.exists() || !bin.exists() {
+        eprintln!("skipping: {} absent (run tools/build_arm.sh first)", elf.display());
+        return;
+    }
+    let image = firmware::flash_image(&std::fs::read(elf).unwrap()).expect("an image in the firmware ELF");
+    assert_eq!(image, std::fs::read(bin).unwrap());
+}

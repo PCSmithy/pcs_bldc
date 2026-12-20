@@ -358,6 +358,8 @@ def session(ser, pb2, board_pb2, next_id, commands, watches=None, print_every=10
             value = str(value.run).replace("\n", " ")
         elif kind == "get_motor_info":
             env.board_request.get_motor_info.SetInParent()
+        elif kind == "enter_bootloader":
+            env.enter_bootloader_request.SetInParent()
         elif kind == "read":
             env.read_request.address, env.read_request.size = value
         elif kind == "write":
@@ -400,6 +402,8 @@ def run(port: str, baud: int, args):
         commands.append(("get_motor_info", None))
     if args.clear_fault:
         commands.append(("clear_fault", None))   # ahead of a run, so a cleared fault does not block it
+    if args.enter_bootloader:
+        commands.append(("enter_bootloader", None))
     if args.run is not None:
         # MODE:T_MS=VALUE[UNIT][/LIMIT[/ACCEL/AT_POINT]],... -- the whole sequence in
         # one Command; T_MS=stop is a stop. The mode picks the unit (Nm under
@@ -505,6 +509,9 @@ def run(port: str, baud: int, args):
                 session(ser, pb2, board_pb2, next_id, commands,
                         watches=watches, print_every=args.print_every)
         except serial.SerialException:
+            if args.enter_bootloader and (sessions > 0):
+                print(f"[port] {port} gone: the board left for its bootloader (DFU device 0483:DF11)")
+                return
             if not waiting_announced:
                 print(f"[port] {port} unavailable (board resetting?); waiting...")
                 waiting_announced = True
@@ -603,6 +610,8 @@ def main():
                          "acceleration limit and velocity at the point; T_MS=stop disables and ends the sequence, e.g. "
                          "foc_velocity:0=0,200=10/50,700=stop or foc_position:0=6.28/10/50/0")
     ap.add_argument("--motor-info", action="store_true", help="request the motor ratings on connect")
+    ap.add_argument("--enter-bootloader", action="store_true",
+                    help="restart the board into its ROM bootloader (USB DFU); refused while the bridge is enabled")
     ap.add_argument("--watch", action="append", metavar="ADDR:SIZE:PERIOD_CYCLES",
                     help="install a trace watch (repeatable, e.g. 0x20000000:4:20); "
                          "period is 1, 20, or 200 PWM cycles (50 us / 1 ms / 10 ms), "

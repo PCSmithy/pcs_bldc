@@ -91,7 +91,9 @@ export const store = {
   lastPort: null,           // survives 'lost' for auto-reconnect
   connectError: null,       // verbatim backend error string
   ports: [],
-  elf: { path: null, buildId: null, signalCount: 0 },
+  elf: { path: null, buildId: null, signalCount: 0, imageBytes: 0 },
+  bootloaderPresent: false, // a 0483:DF11 device is on USB
+  updating: false,          // a firmware update is running
   gate: "offline",          // derived: 'offline'|'no-elf'|'matched'|'mismatch'
   signals: [],              // last list_signals result
   telemetry: null,          // last TelemetryEvent
@@ -133,6 +135,13 @@ export function set(patch) {
   Object.assign(store, patch);
   for (const key of Object.keys(patch)) notify(key, store[key]);
   deriveGate();
+}
+
+// [impl->app~views_029~1] the Update Firmware action's availability.
+export function updateAvailable() {
+  if (!store.elf.imageBytes || store.updating) return false;
+  if (store.connection.state === "connected") return store.telemetry?.state !== "DRIVE_STATE_ENABLED";
+  return store.bootloaderPresent;
 }
 
 // Monotonic connect-attempt counter (see api.connect's failure guard).
@@ -185,7 +194,7 @@ export const api = {
   },
   async loadElf(path) {
     const info = await invoke("load_elf", { path });
-    set({ elf: { path, buildId: info.build_id, signalCount: info.signal_count } });
+    set({ elf: { path, buildId: info.build_id, signalCount: info.signal_count, imageBytes: info.image_bytes ?? 0 } });
     prefs.set("cockpit.session.elf", path);
     return info;
   },
@@ -210,6 +219,23 @@ export const api = {
   // verdict { accepted, cause }; the ratings land in the store.
   async sendCommand(command) {
     return invoke("send_command", { command });
+  },
+  async bootloaderPresent() {
+    const present = await invoke("bootloader_present");
+    if (present !== store.bootloaderPresent) set({ bootloaderPresent: present });
+    return present;
+  },
+  // The firmware update (app~conn_006): resolves { result: "confirmed" |
+  // "written", build_id } or rejects with the cause. Without a session the
+  // last session's port is the one the device is confirmed on.
+  async updateFirmware() {
+    const port = store.connection.state === "connected" ? null : store.lastPort;
+    set({ updating: true });
+    try {
+      return await invoke("update_firmware", { port });
+    } finally {
+      set({ updating: false, bootloaderPresent: false });
+    }
   },
   async getMotorInfo() {
     const info = await invoke("get_motor_info");
@@ -243,6 +269,14 @@ export async function attachEvents() {
     set({ telemetry: t });
   });
   await listen("log", (l) => notify("log", l.text));
+  await listen("firmware-update", (p) => {
+    // The core closes the session once the board accepts the entry; its
+    // re-open at the Confirm step arrives as a connection event.
+    if (p.step === "bootloader" && store.connection.state === "connected") {
+      set({ connection: { state: "disconnected", port: null, buildId: null } });
+    }
+    notify("firmware-update", p);
+  });
   // The core pushes this behind the prior watch list's final batch, so the
   // event — not the install command's resolution — is where the watch flow
   // clears its histories.

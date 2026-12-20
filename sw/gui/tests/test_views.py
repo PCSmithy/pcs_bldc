@@ -4402,6 +4402,7 @@ def run(page):
     run_sequence_widget(page)
     run_sequence_runs(page)
     run_export(page)
+    run_firmware_update(page)
 
 
 def run_command_widget(page):
@@ -5463,6 +5464,146 @@ BUDGET_FULL = os.environ.get("PCS_RENDER_BUDGET") == "full"
 # the skip prints, and draws still must advance (a dead renderer fails
 # everywhere).
 BUDGET_OFF = os.environ.get("PCS_RENDER_BUDGET") == "off"
+
+
+def run_firmware_update(page):
+    """The Update Firmware action and its dialog (app~views_029, _030)."""
+    fresh_boot(page)
+    page.wait_for_function("() => __cockpit.store.telemetry !== null")
+    bar_btn = ".conn-elf [data-act='update-firmware']"
+    enabled = "(sel) => { const b = document.querySelector(sel); return b !== null && !b.disabled; }"
+    disabled = "(sel) => document.querySelector(sel)?.disabled === true"
+    dialog = "() => document.querySelector('.update-scrim') !== null"
+    result = "() => { const r = document.querySelector('.update-scrim [data-result]'); return r && !r.hidden; }"
+    result_text = "() => document.querySelector('.update-scrim [data-result-text]').textContent"
+
+    def available(sel=bar_btn):
+        page.wait_for_function(enabled, arg=sel, timeout=4000)
+        return True
+
+    def unavailable(sel=bar_btn):
+        page.wait_for_function(disabled, arg=sel, timeout=4000)
+        return True
+
+    def run_update(sel=bar_btn):
+        page.click(sel)
+        page.click(".update-scrim [data-go]")
+        page.wait_for_function(result, timeout=8000)
+        text = page.evaluate(result_text)
+        page.click(".update-scrim [data-dismiss]")
+        return text
+
+    # ── [test->app~views_029~1] the availability table, a connected session ──
+    check("views_029 the action sits beside the ELF control, unavailable with the drive enabled", unavailable())
+    page.evaluate("() => { __devmockDrive.state = 'DRIVE_STATE_DISABLED'; }")
+    check("views_029 a connected session with the drive off has the action available", available())
+    page.evaluate("() => { __devmockDrive.state = 'DRIVE_STATE_ENABLED'; }")
+    unavailable()
+    page.evaluate("() => { __devmockDrive.state = 'DRIVE_STATE_FAULTED'; }")
+    check("views_029 a faulted drive has the action available", available())
+    page.evaluate("() => { __devmockDrive.state = 'DRIVE_STATE_ENABLED'; }")
+    unavailable()
+    page.evaluate(
+        "() => { __devmockDrive.mute = true; __cockpit.store.telemetry = null; __cockpit.notify('telemetry', null); }"
+    )
+    check("views_029 a session with no telemetry received has the action available", available())
+    page.evaluate("() => { __devmockDrive.mute = false; __devmockDrive.state = 'DRIVE_STATE_DISABLED'; }")
+
+    page.evaluate("() => { __devmockDfu.noImage = true; return __cockpit.api.loadElf('mock.elf'); }")
+    check("views_029 an ELF holding no firmware image has the action unavailable", unavailable())
+    page.evaluate("() => { __devmockDfu.noImage = false; return __cockpit.api.loadElf('mock.elf'); }")
+    available()
+
+    # ── [test->app~views_030~1] the dialog names the image; dismissed
+    #    before the go-ahead it starts nothing ──
+    page.click(bar_btn)
+    named = page.evaluate("() => document.querySelector('.update-scrim [data-image]').textContent")
+    check("views_030 the dialog names the image's build identity", named == "6bded7b9907a+a1b3ce2d", named)
+    page.click(".update-scrim [data-dismiss]")
+    page.click(bar_btn)
+    page.keyboard.press("Escape")
+    started = page.evaluate("() => ({ open: document.querySelector('.update-scrim') !== null, updates: __devmockDfu.updates })")
+    check("views_030 dismissing before the go-ahead starts no update", started == {"open": False, "updates": 0}, started)
+
+    # ── [test->app~views_030~1] a failed update shows its cause ──
+    page.evaluate("() => { __devmockDfu.reject = 'bridge enabled'; }")
+    cause = run_update()
+    state = page.evaluate("() => __cockpit.store.connection.state")
+    check("views_030 a refused update shows the board's cause, the session kept",
+          cause == "bridge enabled" and state == "connected", (cause, state))
+    page.evaluate("() => { __devmockDfu.reject = null; }")
+
+    # ── [test->app~views_030~1] the step and the bytes of the image's size
+    #    as they are reported, then the identity the device reports ──
+    page.evaluate("() => { __devmockDfu.stepMs = 150; }")
+    page.click(bar_btn)
+    page.evaluate(
+        """() => {
+            window.__updateSeen = [];
+            const host = document.querySelector('.update-scrim .update-progress');
+            new MutationObserver(() => {
+                const line = host.querySelector('[data-step]').textContent + ' | ' + host.querySelector('[data-bytes]').textContent;
+                if (__updateSeen.at(-1) !== line) __updateSeen.push(line);
+            }).observe(host, { childList: true, subtree: true, characterData: true });
+        }"""
+    )
+    page.click(".update-scrim [data-go]")
+    page.wait_for_function("() => window.__updateSeen.some(l => l.startsWith('Writing'))")
+    mid = page.evaluate(
+        "(sel) => ({ updating: __cockpit.store.updating, disabled: document.querySelector(sel).disabled,"
+        " dismiss: document.querySelector('.update-scrim [data-dismiss]').hidden })",
+        bar_btn,
+    )
+    # [test->app~views_029~1]
+    check("views_029 a running update has the action unavailable",
+          mid == {"updating": True, "disabled": True, "dismiss": True}, mid)
+    page.wait_for_function(result, timeout=8000)
+    seen = page.evaluate("() => window.__updateSeen")
+    shown = page.evaluate(result_text)
+    order = [next((i for i, l in enumerate(seen) if l.startswith(w)), -1) for w in ("Asking", "Opening", "Writing", "Waiting")]
+    check("views_030 each step shows as it starts, in order", -1 not in order and order == sorted(order), seen)
+    check("views_030 the bytes written show against the image's size",
+          "Writing | 49 152 / 98 304 bytes" in seen and "Writing | 98 304 / 98 304 bytes" in seen, seen)
+    check("views_030 a confirmed update shows the identity the device reports", shown == "6bded7b9907a+a1b3ce2d", shown)
+    stays = page.evaluate(dialog)
+    page.click(".update-scrim [data-dismiss]")
+    back = page.evaluate("() => ({ open: document.querySelector('.update-scrim') !== null, state: __cockpit.store.connection.state, gate: __cockpit.store.gate })")
+    check("views_030 the result shows until dismissed, the session open again",
+          stays and back == {"open": False, "state": "connected", "gate": "matched"}, (stays, back))
+    page.evaluate("() => { __devmockDfu.stepMs = 40; }")
+
+    # ── [test->app~views_029~1] no session: available only with a
+    #    bootloader device present ──
+    page.evaluate("() => __cockpit.api.disconnect()")
+    check("views_029 with no session and no bootloader device the action is unavailable", unavailable())
+    page.evaluate("() => { __devmockDfu.present = true; }")
+    check("views_029 a bootloader device present has the action available with no session", available())
+
+    # ── [test->app~views_030~1] a write failure's cause; then, no port to
+    #    confirm on, the image's identity ──
+    page.evaluate("() => { __devmockDfu.fail = 'stall'; }")
+    cause = run_update()
+    check("views_030 a failed write shows its cause", cause == "write failed: stall", cause)
+    page.evaluate("() => { __devmockDfu.fail = null; __devmockDfu.present = true; __cockpit.store.lastPort = null; }")
+    available()
+    written = run_update()
+    state = page.evaluate("() => __cockpit.store.connection.state")
+    check("views_030 an update with no port to confirm on shows the image's identity",
+          written == "6bded7b9907a+a1b3ce2d" and state == "disconnected", (written, state))
+
+    # ── [test->app~views_029~1] the identities differing: the action is
+    #    offered on the gate, and the update brings them to agree ──
+    page.evaluate("() => localStorage.clear()")
+    page.goto(URL.replace("state=matched", "state=mismatch"))
+    page.wait_for_function("() => window.__cockpit !== undefined")
+    page.evaluate("() => __cockpit.api.loadElf('mock.elf')")
+    page.wait_for_function("() => __cockpit.store.gate === 'mismatch'")
+    page.evaluate("() => { __devmockDrive.state = 'DRIVE_STATE_DISABLED'; }")
+    gate_btn = ".trace-gate [data-act='update-firmware']"
+    check("views_029 with the identities differing the action is offered on the gate", available(gate_btn))
+    reported = run_update(gate_btn)
+    page.wait_for_function("() => __cockpit.store.gate === 'matched'", timeout=4000)
+    check("views_030 the update from the gate confirms the ELF's identity on the board", reported == "1d77b2e4a09c", reported)
 
 
 def run_budget(pw):

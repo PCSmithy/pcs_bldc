@@ -57,6 +57,15 @@
 
 /* Private Data Definitions */
 
+// An accepted EnterBootloaderRequest: its reply still to leave, then counting
+// passes to the entry.
+typedef enum
+{
+    APP_SERVER_BOOTLOADER_IDLE = 0U,
+    APP_SERVER_BOOTLOADER_REPLYING,
+    APP_SERVER_BOOTLOADER_COUNTING,
+} app_server_bootloader_E;
+
 typedef struct
 {
     const app_server_config_S * config;
@@ -69,6 +78,8 @@ typedef struct
     uint32_t linkTestRemaining;
     uint32_t linkTestSeq;
     uint32_t linkTestPayloadBytes;
+    app_server_bootloader_E bootloaderState;
+    uint32_t bootloaderTicks;
     // RX sized to the frame cap (callback-decoded watches don't count toward
     // the encode bound); TX to the largest envelope the board encodes, plus the
     // header reserve lib_protobuf_encodeEnvelope stages the payload behind.
@@ -268,6 +279,59 @@ static bool app_server_private_admitLinkTest(const shared_LinkTestRequest * cons
     return accepted;
 }
 
+// [impl->fw~conn_server_009~1] admission: a board with an entry, no entry
+// already on its way, then the board's verdict.
+static void app_server_private_admitBootloader(shared_Response * const response)
+{
+    const app_server_config_S * const config = data->config;
+    if ((config->bootloaderEntryAllowed == NULL) || (config->enterBootloader == NULL))
+    {
+        (void) strcpy(response->cause, "unsupported request");
+    }
+    else if (data->bootloaderState != APP_SERVER_BOOTLOADER_IDLE)
+    {
+        (void) strcpy(response->cause, "bootloader entry pending");
+    }
+    else if (config->bootloaderEntryAllowed(response))
+    {
+        response->accepted = true;
+        data->bootloaderState = APP_SERVER_BOOTLOADER_REPLYING;
+    }
+    else
+    {
+        response->accepted = false;
+    }
+}
+
+// [impl->fw~conn_server_009~1] the count starts on the pass that writes the
+// reply and runs with or without a host; the board's verdict is taken again
+// at its end, and an entry it refuses is dropped.
+static void app_server_private_runBootloader(void)
+{
+    if ((data->bootloaderState == APP_SERVER_BOOTLOADER_REPLYING) && (data->pendingReplyLen == 0U))
+    {
+        data->bootloaderState = APP_SERVER_BOOTLOADER_COUNTING;
+        data->bootloaderTicks = 0U;
+    }
+    else if (data->bootloaderState == APP_SERVER_BOOTLOADER_COUNTING)
+    {
+        data->bootloaderTicks++;
+        if (data->bootloaderTicks >= APP_SERVER_BOOTLOADER_DELAY_TICKS)
+        {
+            data->bootloaderState = APP_SERVER_BOOTLOADER_IDLE;
+            shared_Response verdict = shared_Response_init_zero;
+            if (data->config->bootloaderEntryAllowed(&verdict))
+            {
+                data->config->enterBootloader();
+            }
+        }
+    }
+    else
+    {
+        // No entry on its way, or its reply is still held.
+    }
+}
+
 // [impl->fw~conn_server_001~1]
 // [impl->fw~obs_identity_002~1]
 static void app_server_private_handleEnvelope(const shared_Envelope * const request)
@@ -295,6 +359,11 @@ static void app_server_private_handleEnvelope(const shared_Envelope * const requ
             reply->which_payload = shared_Envelope_response_tag;
             (void) app_server_private_admitLinkTest(&request->payload.link_test_request,
                                                     &reply->payload.response);
+            break;
+
+        case shared_Envelope_enter_bootloader_request_tag:
+            reply->which_payload = shared_Envelope_response_tag;
+            app_server_private_admitBootloader(&reply->payload.response);
             break;
 
         case shared_Envelope_board_request_tag:
@@ -583,6 +652,7 @@ bool app_server_init(const app_server_config_S * const config)
         data->wasConnected = false;
         data->telemetryDivider = 0U;
         data->linkTestRemaining = 0U;
+        data->bootloaderState = APP_SERVER_BOOTLOADER_IDLE;
         ringbuf_init(&data->logRing, data->logStorage, sizeof(data->logStorage));
         success = true;
     }
@@ -621,6 +691,11 @@ void app_server_run1ms(void)
             // and so does any half-received or held frame from that session.
             // [impl->fw~conn_server_005~1] a link test is abandoned with it.
             app_server_trace_clear();
+            if (data->bootloaderState == APP_SERVER_BOOTLOADER_REPLYING)
+            {
+                // The reply died with the session, and its entry with it.
+                data->bootloaderState = APP_SERVER_BOOTLOADER_IDLE;
+            }
             data->pendingReplyLen = 0U;
             data->linkTestRemaining = 0U;
             IO_COBSFrame_reset(data->config->frame);
@@ -637,6 +712,7 @@ void app_server_run1ms(void)
             // Disconnected steady state: nothing to serve.
         }
         data->wasConnected = connected;
+        app_server_private_runBootloader();
     }
 }
 

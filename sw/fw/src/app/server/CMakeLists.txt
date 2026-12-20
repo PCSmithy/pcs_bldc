@@ -8,6 +8,7 @@ target_link_libraries(app_server_config
     app_motorControl
     app_sequencer_channels
     hw_ADC
+    hw_bootloader
     lib_build
     lib_utils
 )

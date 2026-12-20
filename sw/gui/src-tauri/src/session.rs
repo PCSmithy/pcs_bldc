@@ -83,6 +83,13 @@ pub(crate) fn session_handles(session: &SessionState) -> Result<(Arc<Client>, St
     ))
 }
 
+/// The connected session's port; `None` with no session or a lost one.
+pub(crate) fn live_port(session: &SessionState) -> Option<String> {
+    let guard = session.0.lock().ok()?;
+    let session = guard.as_ref()?;
+    session.reader_alive().then(|| session.port_name.clone())
+}
+
 #[derive(serde::Serialize)]
 pub struct PortInfo {
     name: String,
@@ -216,7 +223,7 @@ pub async fn connect(app: AppHandle, port: String) -> Result<String, String> {
     .map_err(|e| format!("connect: {e}"))?
 }
 
-fn connect_blocking(
+pub(crate) fn connect_blocking(
     app: &AppHandle,
     state: &SessionState,
     trace: &crate::trace::TraceState,
@@ -430,7 +437,7 @@ fn grow_driver_queue(port: &serialport::COMPort) {
 fn grow_driver_queue(_port: &serialport::TTYPort) {}
 
 /// Drop any existing session (its `Drop` stops the reader); true if one existed.
-fn teardown(state: &SessionState) -> bool {
+pub(crate) fn teardown(state: &SessionState) -> bool {
     // The guard is released at the end of this statement, so the reader join
     // in `Session::drop` runs unlocked — `get_status` is synchronous and
     // would otherwise block on it.

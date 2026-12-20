@@ -7,8 +7,11 @@
 const params = new URLSearchParams(location.search);
 const FORCED = params.get("state") || "matched";
 
-const DEVICE_BUILD = "6bded7b9907a+a1b3ce2d";
-const ELF_BUILD = FORCED === "mismatch" ? "1d77b2e4a09c" : DEVICE_BUILD;
+const BOARD_BUILD = "6bded7b9907a+a1b3ce2d";
+const ELF_BUILD = FORCED === "mismatch" ? "1d77b2e4a09c" : BOARD_BUILD;
+// The build the board runs: a firmware update leaves it at the ELF's.
+let deviceBuild = BOARD_BUILD;
+const IMAGE_BYTES = 98_304;
 
 // A plausible firmware namespace, ~704 leaves.
 const MODULES = [
@@ -91,6 +94,43 @@ function emit(event, payload) {
 }
 
 let connected = false;
+
+// Test surface for the firmware update: `present` puts a bootloader device
+// on USB, `reject` is the board's cause for refusing the entry, `fail` a
+// cause for the write, `noImage` an ELF with nothing in flash; `updates`
+// counts the updates started. `__devmockDrive` overrides the telemetry's
+// drive state, or mutes the telemetry.
+window.__devmockDfu = { present: false, reject: null, fail: null, noImage: false, stepMs: 40, updates: 0 };
+window.__devmockDrive = { state: null, mute: false };
+
+async function updateFirmware(selectedPort) {
+  const dfu = window.__devmockDfu;
+  dfu.updates++;
+  const step = async (name, written) => {
+    emit("firmware-update", { step: name, written, total: IMAGE_BYTES });
+    await new Promise((r) => setTimeout(r, dfu.stepMs));
+  };
+  const hadSession = connected;
+  await step("entry", 0);
+  if (hadSession) {
+    if (dfu.reject) throw dfu.reject;
+    connected = false; // the core closes the session on acceptance
+    dfu.present = true;
+  }
+  await step("bootloader", 0);
+  if (!dfu.present) throw "bootloader not found";
+  for (const written of [0, IMAGE_BYTES / 4, IMAGE_BYTES / 2]) await step("write", written);
+  if (dfu.fail) throw `write failed: ${dfu.fail}`;
+  await step("write", IMAGE_BYTES);
+  dfu.present = false;
+  deviceBuild = ELF_BUILD;
+  const port = hadSession ? "COM8" : selectedPort;
+  if (!port) return { result: "written", build_id: ELF_BUILD };
+  await step("confirm", IMAGE_BYTES);
+  connected = true;
+  emit("connection", { state: "connected", port, build_id: deviceBuild });
+  return { result: "confirmed", build_id: deviceBuild };
+}
 // Cable-pull simulation state (test surface, see __devmockConn below).
 let portPresent = true;
 let failConnects = 0;
@@ -116,8 +156,8 @@ export const mock = {
           throw `open ${args.port}: access denied`;
         }
         connected = true;
-        emit("connection", { state: "connected", port: args.port, build_id: DEVICE_BUILD });
-        return DEVICE_BUILD;
+        emit("connection", { state: "connected", port: args.port, build_id: deviceBuild });
+        return deviceBuild;
       case "disconnect":
         connected = false;
         emit("connection", { state: "disconnected", port: null, build_id: null });
@@ -129,11 +169,15 @@ export const mock = {
           return { connected: false, port: null, device_build_id: null };
         }
         connected = FORCED !== "lost";
-        return { connected, port: "COM8", device_build_id: DEVICE_BUILD };
+        return { connected, port: "COM8", device_build_id: deviceBuild };
       case "load_elf":
         window.__devmockElfLoads = (window.__devmockElfLoads || 0) + 1;
         if (FORCED === "badelf") throw `read ${args.path}: os error 2 (not found)`;
-        return { build_id: ELF_BUILD, signal_count: signals.length };
+        return { build_id: ELF_BUILD, signal_count: signals.length, image_bytes: window.__devmockDfu.noImage ? null : IMAGE_BYTES };
+      case "bootloader_present":
+        return window.__devmockDfu.present;
+      case "update_firmware":
+        return updateFirmware(args.port);
       case "list_signals": {
         const needle = (args.filter || "").toLowerCase();
         return signals
@@ -460,14 +504,14 @@ function sequenceState(now) {
 // Live-ish fixtures: 10 Hz telemetry, occasional log lines, a lost event.
 let t = 184000;
 setInterval(() => {
-  if (!connected) return;
+  if (!connected || window.__devmockDrive.mute) return;
   t += 100;
   const meas = 145.3 + Math.sin(t / 900) * 1.8;
   const seq = sequenceState(t);
   emit("telemetry", {
     timestamp_ms: t,
     mode: !sequence ? "MODE_SIX_STEP_TRAP" : seq.stopped ? "MODE_OFF" : sequence.mode,
-    state: sequence && (sequence.mode === "MODE_OFF" || seq.stopped) ? "DRIVE_STATE_DISABLED" : "DRIVE_STATE_ENABLED",
+    state: window.__devmockDrive.state ?? (sequence && (sequence.mode === "MODE_OFF" || seq.stopped) ? "DRIVE_STATE_DISABLED" : "DRIVE_STATE_ENABLED"),
     bus_voltage_v: 19.84 + Math.sin(t / 1300) * 0.02,
     bus_current_a: 1.271 + Math.sin(t / 700) * 0.05,
     velocity_measured_radps: meas,

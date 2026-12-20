@@ -55,6 +55,15 @@ After installing fundamental tools (especially Java) on Windows via
 wrapper has a fallback for the same-session case, but everything else
 assumes `java` is on `PATH`.
 
+**Firmware update from the desktop app needs a one-time driver on
+Windows.** The app writes firmware through the STM32 ROM bootloader, a
+USB device `0483:DF11` ("DFU in FS Mode") that Windows gives no usable
+driver. With the board in its bootloader (`tools/pcs_client.py
+--enter-bootloader`, or a failed first update), run
+[Zadig](https://zadig.akeo.ie), pick that device, and install **WinUSB**.
+Until then an update ends with `bootloader not accessible`. macOS needs
+no driver.
+
 ## What `setup.sh` does
 
 Once prerequisites are present, `./setup.sh` is idempotent and:

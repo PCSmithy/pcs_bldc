@@ -2,7 +2,8 @@
 // lifecycle (pre-connection picker, lost-port auto-reconnect).
 
 import { icon } from "./icons.js";
-import { api, store, set, subscribe, prefs } from "./state.js";
+import { api, store, set, subscribe, prefs, updateAvailable } from "./state.js";
+import { openUpdateDialog } from "./update.js";
 import { pickFile, invoke, isTauri } from "./bridge.js";
 import { perfCellText } from "./perf.js";
 import { $, esc } from "./dom.js";
@@ -35,14 +36,14 @@ function connPortChip() {
         <span class="conn-port-path">${esc(store.lastPort ?? "—")}</span>
         <span class="conn-identity-meta">${attempting ? "reconnecting…" : "port lost — reconnecting when it returns"}</span>
         ${!attempting && store.connectError ? `<span class="conn-error">${esc(store.connectError)}</span>` : ""}
-        <button class="btn btn-secondary" data-act="reconnect" ${attempting ? "disabled" : ""}>Reconnect now</button>
+        <button class="btn btn-secondary" data-act="reconnect" ${attempting || store.updating ? "disabled" : ""}>Reconnect now</button>
       </span>`;
   }
   // pre-connection: the pill becomes the picker
   const opts = store.ports
     .map((p) => `<option value="${esc(p.name)}" ${p.name === store.lastPort ? "selected" : ""}>${esc(p.name)} — ${esc(p.kind)}</option>`)
     .join("");
-  const busy = c.state === "connecting";
+  const busy = c.state === "connecting" || store.updating;
   return `
     <span class="conn-picker">
       <select data-role="port" aria-label="Serial port" ${busy ? "disabled" : ""}>
@@ -51,7 +52,7 @@ function connPortChip() {
       ${icon("chevron-down")}
       <button class="btn btn-secondary" data-act="refresh" ${busy ? "disabled" : ""}>Refresh</button>
       <button class="btn btn-primary" data-act="connect" ${busy || !store.ports.length ? "disabled" : ""}>
-        ${busy ? "Connecting…" : "Connect"}
+        ${c.state === "connecting" ? "Connecting…" : "Connect"}
       </button>
     </span>
     ${store.connectError ? `<span class="conn-error">${esc(store.connectError)}</span>` : ""}`;
@@ -88,6 +89,11 @@ function identityChip() {
     <span class="conn-gate-note">Telemetry and logs keep flowing.<a href="#" data-act="choose-elf">Load the matching .elf</a></span>`;
 }
 
+// [impl->app~views_029~1]
+function updateButton(cls) {
+  return `<button class="btn ${cls}" data-act="update-firmware" ${updateAvailable() ? "" : "disabled"}>Update firmware…</button>`;
+}
+
 function elfGroup() {
   const { elf, gate } = store;
   const primary = gate === "mismatch" || gate === "no-elf";
@@ -98,6 +104,7 @@ function elfGroup() {
       <button class="btn ${primary ? "btn-primary" : "btn-secondary"}" data-act="choose-elf">
         ${elf.path && !primary ? "Reload" : "Choose…"}
       </button>
+      ${updateButton("btn-secondary")}
     </span>`;
 }
 
@@ -114,7 +121,11 @@ function themeSwitch() {
     </span>`;
 }
 
+// The update action's availability as the bar last drew it.
+let drawnAvailable = false;
+
 function renderConnBar() {
+  drawnAvailable = updateAvailable();
   const bar = $(".conn-bar");
   const warn = store.gate === "mismatch" || store.connection.state === "lost";
   bar.classList.toggle("conn-bar--warn", warn);
@@ -231,6 +242,7 @@ function renderGate() {
       <div class="gate-actions">
         <button class="btn btn-primary btn-lg" data-act="choose-elf">Choose matching .elf…</button>
         <button class="btn btn-lg" data-act="reload-elf">Reload .elf</button>
+        ${updateButton("btn-lg")}
       </div>
       <span class="gate-foot">Layout and watch list are preserved — tracing resumes the moment identities agree.</span>
     </div>`;
@@ -259,7 +271,7 @@ let reconnectInFlight = false;
  *  SYNCHRONOUSLY — no await before it — so two callers can never both reach
  *  connect (which begins with a session teardown). Lost-state only. */
 async function attemptReconnect() {
-  if (reconnectInFlight || !store.lastPort) return;
+  if (reconnectInFlight || !store.lastPort || store.updating) return;
   if (store.connection.state !== "lost") return;
   reconnectInFlight = true;
   renderConnBar(); // the lost pill's "reconnecting…" note keys on the flag
@@ -282,7 +294,8 @@ function startReconnectPoll() {
   // list_ports await — that would deadlock the "Reconnect now" button.
   if (reconnectTimer) return;
   reconnectTimer = setInterval(async () => {
-    if (reconnectInFlight || store.connection.state === "connecting") return;
+    // An update re-opens the session itself; a connect here would race it.
+    if (reconnectInFlight || store.updating || store.connection.state === "connecting") return;
     if (store.connection.state !== "lost") {
       clearInterval(reconnectTimer);
       reconnectTimer = null;
@@ -385,6 +398,9 @@ export function initChrome() {
       case "choose-elf":
         await chooseElf();
         break;
+      case "update-firmware":
+        if (updateAvailable()) openUpdateDialog();
+        break;
       case "reload-elf":
         if (store.elf.path) await api.loadElf(store.elf.path).catch((e) => set({ connectError: String(e) }));
         break;
@@ -394,7 +410,7 @@ export function initChrome() {
   const saved = prefs.get("pcs-theme");
   if (saved && saved !== "warm") document.documentElement.dataset.theme = saved;
 
-  for (const topic of ["connection", "ports", "elf", "gate", "connectError"]) {
+  for (const topic of ["connection", "ports", "elf", "gate", "connectError", "updating", "bootloaderPresent"]) {
     subscribe(topic, () => {
       renderConnBar();
       renderGate();
@@ -408,6 +424,19 @@ export function initChrome() {
   for (const topic of ["telemetry", "watched", "gapCount", "connection"]) {
     subscribe(topic, renderTelemetry);
   }
+  // The drive state moves the update action's availability; the bar is
+  // re-rendered on the change only, a button rebuilt under a click drops it.
+  subscribe("telemetry", () => {
+    if (updateAvailable() === drawnAvailable) return;
+    renderConnBar();
+    renderGate();
+  });
+  // A board already in its bootloader has no session to show it.
+  setInterval(() => {
+    if (store.connection.state !== "connected" && store.elf.imageBytes && !store.updating) {
+      api.bootloaderPresent().catch(() => {});
+    }
+  }, 1500);
   renderConnBar();
   renderTelemetry();
   renderGate();

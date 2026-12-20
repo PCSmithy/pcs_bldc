@@ -8,6 +8,7 @@
 #include "HW_TIM.h"
 #include "HW_CORDIC.h"
 #include "HW_CRC.h"
+#include "HW_bootloader.h"
 #include "app_cpuLoad.h"
 #include "HW_DMA.h"
 
@@ -501,6 +502,7 @@ void sil_fw_setIrqHooks(const SIL_irq_hooks_S * const hooks)
 
 bool sil_fw_start(void)
 {
+    HW_bootloader_runAtStartup();
     bool ok = main_private_hwInit();
     ok = ok && main_private_appInit();
     ok = ok && main_private_createTasks();
@@ -533,6 +535,10 @@ void sil_fw_shutdown(void)
 #if (BUILD_TARGET == BUILD_TARGET_STM32G4)
 int main(void)
 {
+    // Ahead of every clock and peripheral: the ROM bootloader starts from the
+    // reset configuration (fw~hal_bootloader_002).
+    HW_bootloader_runAtStartup();
+
     // TODO: channelize HAL_Init into an HW_halCore module so main.c doesn't
     // need a target-specific include. For now, gate it.
     HAL_Init();

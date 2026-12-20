@@ -20,6 +20,11 @@ serde_json = "1"
 serialport = "4"
 prost = "0.13"
 object = "0.36"
+# The ROM bootloader's USB DFU; smol keeps dfu-nusb off a tokio runtime.
+dfu-core = "0.11"
+dfu-nusb = { version = "0.2", default-features = false, features = ["smol"] }
+nusb = "0.2"
+pollster = "0.4"
 pcs_wire = { path = "../../lib/rust/pcs_wire" }
 pcs_proto = { path = "../../lib/rust/pcs_proto" }
 dwarf_map = { path = "../../lib/rust/dwarf_map" }

@@ -33,6 +33,7 @@ pub fn payload_kind(payload: &Payload) -> &'static str {
         Payload::Identity(_) => "identity",
         Payload::LinkTestRequest(_) => "link test request",
         Payload::LinkTestFrame(_) => "link test frame",
+        Payload::EnterBootloaderRequest(_) => "enter bootloader request",
         Payload::WatchRequest(_) => "watch request",
         Payload::TraceStatus(_) => "trace status",
         Payload::TraceStatusRequest(_) => "trace status request",

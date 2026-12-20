@@ -14,6 +14,7 @@
 #include "pb_decode.h"
 
 #include "HW_ADC.h"
+#include "HW_bootloader.h"
 #include "app_motorControl.h"
 #include "app_sequencer.h"
 
@@ -88,6 +89,7 @@ static bool app_server_config_private_handleRequest(const board_Request * const 
                                                     shared_Response * const response);
 static bool app_server_config_private_prepareCommand(pb_istream_t * stream, const pb_field_t * field, void ** arg);
 static bool app_server_config_private_buildTelemetry(board_Telemetry * const telemetry);
+static bool app_server_config_private_bootloaderEntryAllowed(shared_Response * const response);
 
 /* Private Data Definitions */
 
@@ -169,6 +171,8 @@ const app_server_config_S app_server_config =
     .handleRequest  = app_server_config_private_handleRequest,
     .prepareCommand = app_server_config_private_prepareCommand,
     .buildTelemetry = app_server_config_private_buildTelemetry,
+    .bootloaderEntryAllowed = app_server_config_private_bootloaderEntryAllowed,
+    .enterBootloader        = HW_bootloader_requestEntry,
     // [impl->fw~conn_trace_008~1] the cycle sampler runs above the FreeRTOS
     // syscall priority, so this hook masks interrupts globally to hold it off.
     .setSamplerMasked = HW_ADC_setInjectedIrqMasked,
@@ -353,6 +357,22 @@ static const char * app_server_config_private_modeBlocked(app_motorControl_mode_
         }
     }
     return cause;
+}
+
+// [impl->fw~conn_server_009~1] the bootloader is entered only with the bridge
+// disabled; a latched fault does not hold it off.
+static bool app_server_config_private_bootloaderEntryAllowed(shared_Response * const response)
+{
+    app_motorControl_snapshot_S snapshot = { 0 };
+    taskENTER_CRITICAL();
+    (void) app_motorControl_getSnapshot(APP_MOTORCONTROL_CHANNEL_MAIN, &snapshot);
+    taskEXIT_CRITICAL();
+    const bool allowed = (snapshot.state != APP_MOTORCONTROL_STATE_ENABLED);
+    if (!allowed)
+    {
+        (void) strcpy(response->cause, "bridge enabled");
+    }
+    return allowed;
 }
 
 // Board commands write the same requested-mode/setpoint state the on-device

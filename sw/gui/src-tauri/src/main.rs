@@ -2,6 +2,7 @@
 
 mod command;
 mod config;
+mod dfu;
 mod emitter;
 mod firmware;
 mod protocol;
@@ -9,6 +10,7 @@ mod session;
 #[cfg(test)]
 mod testutil;
 mod trace;
+mod update;
 
 use firmware::FirmwareState;
 use session::SessionState;
@@ -52,6 +54,7 @@ fn main() {
         .manage(SessionState::default())
         .manage(FirmwareState::default())
         .manage(TraceState::default())
+        .manage(update::UpdateState::default())
         .invoke_handler(tauri::generate_handler![
             session::list_ports,
             session::connect,
@@ -64,6 +67,8 @@ fn main() {
             trace::trace_status,
             command::send_command,
             command::get_motor_info,
+            update::bootloader_present,
+            update::update_firmware,
             config::load_config,
             config::save_config,
             set_zoom,

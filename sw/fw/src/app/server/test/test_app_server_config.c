@@ -327,6 +327,23 @@ static void test_each_position_rejection_condition_rejects(void)
     TEST_ASSERT_TRUE(sendRun(board_Mode_MODE_FOC_POSITION, atBounds, 3U).accepted);
 }
 
+// [test->fw~conn_server_009~1]
+// The bootloader is allowed with the bridge disabled, fault latched or not,
+// and refused with its cause while the bridge is enabled.
+static void test_bootloader_entry_is_allowed_only_with_the_bridge_disabled(void)
+{
+    shared_Response verdict = shared_Response_init_zero;
+    setMotor(APP_MOTORCONTROL_MODE_OFF, APP_MOTORCONTROL_STATE_DISABLED);
+    TEST_ASSERT_TRUE(app_server_config.bootloaderEntryAllowed(&verdict));
+    setMotor(APP_MOTORCONTROL_MODE_OFF, APP_MOTORCONTROL_STATE_FAULTED);
+    TEST_ASSERT_TRUE(app_server_config.bootloaderEntryAllowed(&verdict));
+    TEST_ASSERT_EQUAL_STRING("", verdict.cause);
+
+    setMotor(APP_MOTORCONTROL_MODE_FOC_VELOCITY, APP_MOTORCONTROL_STATE_ENABLED);
+    TEST_ASSERT_FALSE(app_server_config.bootloaderEntryAllowed(&verdict));
+    TEST_ASSERT_EQUAL_STRING("bridge enabled", verdict.cause);
+}
+
 // [test->fw~conn_server_007~1]
 // MODE_OFF with an empty list, or a stop alone, is accepted in every state and
 // requests the disable.
@@ -615,6 +632,7 @@ int main(void)
     RUN_TEST(test_an_unstaged_run_is_rejected);
     RUN_TEST(test_get_motor_info_reports_the_ratings);
     RUN_TEST(test_telemetry_reports_the_sequence);
+    RUN_TEST(test_bootloader_entry_is_allowed_only_with_the_bridge_disabled);
 
     return UNITY_END();
 }

@@ -77,7 +77,7 @@ The project uses **spec-driven development with end-to-end traceability** via
 │   │   │       ├── proto/            shared.proto + trace.proto (framework schema)
 │   │   │       ├── hw/               Channelized HW modules:
 │   │   │       │   ├── systemClock/  systemClock_init (single-instance)
-│   │   │       │   ├── GPIO/  ADC/  DMA/  SPI/  I2C/  TIM/  USB/  OPAMP/  CORDIC/  CRC/  (hw-layer drivers)
+│   │   │       │   ├── GPIO/  ADC/  DMA/  SPI/  I2C/  TIM/  USB/  OPAMP/  CORDIC/  CRC/  bootloader/  (hw-layer drivers)
 │   │   │       │   ├── sim/          Sim-driver helpers (irq/, ports/)
 │   │   │       │   └── stm32g4/      Family glue (system_, syscalls, sysmem)
 │   │   │       ├── io/               IO-layer drivers (AS5048, SK6805, serial,
@@ -148,7 +148,8 @@ The project uses **spec-driven development with end-to-end traceability** via
     ├── generate_proto.sh Regenerate the nanopb protocol bindings manually
     ├── pcs_client.py     Reference host client (protocol decode over serial)
     ├── pcs_client_gen/   Python protobuf bindings for pcs_client.py
-    ├── bench/            Bench checks (cycle_timing.py), records in docs/bench/
+    ├── bench/            Bench checks (cycle_timing.py, firmware_update.py),
+    │                     records in docs/bench/
     ├── cubemx_to_channels.py
     │                     Generate HW_*_channels.cubemx.h from CubeMX main.c
     ├── convert_cubemx_to_canonical.sh
@@ -251,7 +252,7 @@ sufficient to make the tooling aware of a new topic.
   method (`fw~mc_010`, `fw~mc_017`) deferred on `docs/motor-sprint.md` as
   the sensorless start-up ramp:
   - `hal/` — `adc`, `spi`, `tim`, `gpio`, `dma`, `usb`, `opamp`, `i2c`,
-    `cordic`, `crc` (one
+    `cordic`, `crc`, `bootloader` (one
     file per peripheral, per-peripheral sub-topic IDs).
   - `est/encoder.md` (AS5048) + `est/rotor.md` (app_rotorEstimation,
     three-state observer: angle, velocity, unmodelled torque),
@@ -260,7 +261,7 @@ sufficient to make the tooling aware of a new topic.
     `obs/rgb_led_ring.md` (app_rgbLedRing), `ui/switch.md` (dev_switch),
     `conn/serial.md` (IO_serial over USB CDC), `conn/proto.md`,
     `conn/server.md` (request dispatch, the Command plane, the motor
-    rating report) + `conn/trace.md` (`fw~conn_trace_*`),
+    rating report, the bootloader entry request) + `conn/trace.md` (`fw~conn_trace_*`),
     `ops/sequence-player.md` (app_sequencer), `io/i2c.md` (IO_i2c) +
     `io/bridge.md` (IO_bridge three-phase actuation + current sense),
     `pd/cypd3177.md` (lib_CYPD3177 + dev_CYPD3177 USB-PD sink monitoring),
@@ -276,8 +277,9 @@ sufficient to make the tooling aware of a new topic.
   signal picker + identity gate + trace client, plots with decimation +
   render budget, cursor + comparison anchor/deltas, table + value
   rendering, timeline, watch panel, workspace + widget titles, the board
-  command plane, the Command and Sequence widgets, capture export). All
-  impl- and test-covered. `[impl->]`/`[test->]` tags live in `.js`
+  command plane, the Command and Sequence widgets, capture export,
+  firmware update over USB DFU). All impl- and test-covered.
+  `[impl->]`/`[test->]` tags live in `.js`
   and `.py` files too, and the UI verification surface is the playwright
   suite `sw/gui/tests/test_views.py` (over the devmock).
 - `tools/validate-specs.py` must be clean. Trace with
@@ -301,7 +303,9 @@ sufficient to make the tooling aware of a new topic.
   Requirements only the hardware can show are covered by the bench
   checks under `tools/bench/`, each with a dated record under
   `docs/bench/` (`docs/spec-system.md`, Coverage rule): `sys~mc_006`,
-  `fw~hal_adc_011` and `fw~hal_adc_012` by `cycle_timing.py`.
+  `fw~hal_adc_011` and `fw~hal_adc_012` by `cycle_timing.py`;
+  `sys~conn_005`, `fw~hal_bootloader_002` and `fw~hal_bootloader_003` by
+  `firmware_update.py`.
 
   Anything else — a dangling tag, a stale ID, an implemented spec that
   lost its coverage — is a regression to investigate. Both `[test->]` and

@@ -11,7 +11,7 @@ Sub-folders are created when a topic gets its first spec.
 - `architecture/` — task structure, ISR design, memory layout, build
   configuration
 - `hal/` — hardware abstraction layer (hw-layer peripheral drivers: SPI,
-  ADC, GPIO, DMA, timers, USB, op-amps, I2C, CORDIC, CRC). Uses per-peripheral sub-topic
+  ADC, GPIO, DMA, timers, USB, op-amps, I2C, CORDIC, CRC, bootloader entry). Uses per-peripheral sub-topic
   IDs, e.g. `fw~hal_spi_001~1`, `fw~hal_i2c_001~1`, `fw~hal_adc_001~1`,
   `fw~hal_usb_001~1`, `fw~hal_opamp_001~1`
 - `io/` — generic, domain-independent io-layer infrastructure drivers (device
@@ -48,7 +48,8 @@ Sub-folders are created when a topic gets its first spec.
   IDs: `fw~conn_serial_*` (IO_serial byte-stream transport over USB CDC),
   `fw~conn_proto_*` (protobuf schema + IO_COBSFrame framing),
   `fw~conn_server_*` (app_server request dispatch, the board command
-  plane and motor rating report, link throughput test),
+  plane and motor rating report, bootloader entry request, link
+  throughput test),
   `fw~conn_trace_*` (app_server trace services: PWM-cycle watch
   sampling and batched streaming, memory read/write, trace capability
   report)
