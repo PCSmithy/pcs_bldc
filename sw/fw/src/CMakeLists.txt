@@ -93,7 +93,7 @@ endif()
 # io_serial, which PUBLIC-links hw_USB, so the HW_USB_* references resolve
 # transitively on either target. Link it before the USB group below so those
 # references are already pending when hw_USB is pulled.
-target_link_libraries(pcs_bldc_fw PRIVATE io_serial_channels)
+target_link_libraries(pcs_bldc_fw PRIVATE io_serial_channels hw_bootloader)
 
 # USB device stack (embedded only). hw_USB and tinyusb have a genuine cyclic
 # dependency: tinyusb's usbd.c calls our tud_descriptor_*_cb (in hw_USB's

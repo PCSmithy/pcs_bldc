@@ -141,6 +141,37 @@ Covers:
 
 Needs: impl, test
 
+## Firmware update
+
+### Bootloader entry request
+`fw~conn_server_009~1`
+
+An accepted `EnterBootloaderRequest` shall request bootloader entry
+(`fw~hal_bootloader_001~1`) between 100 ms and 105 ms after its
+`Response` passes to the serial channel (`fw~conn_server_006~1`), with or
+without a host connected, when the bridge is disabled (`fw~mc_006~1`) at
+that moment, and otherwise drop the entry. The request is accepted with
+or without a fault latched and rejected when:
+
+| Rejected when |
+|---------------|
+| The server's configuration names no bootloader entry |
+| The bridge is enabled |
+| An accepted request's entry is still to come |
+
+Acceptance:
+- With the bridge disabled, with and without a fault latched, the request
+  is accepted and entry is requested 100 ms to 105 ms after the reply,
+  the host connection closed in between or kept.
+- With the bridge enabled at that moment no entry is requested, and a
+  request sent after it is accepted once the bridge is disabled.
+- Each rejection condition rejects the request and requests no entry.
+
+Covers:
+- sys~conn_005~1
+
+Needs: impl, test
+
 ## Diagnostics
 
 ### Link throughput test

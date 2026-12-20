@@ -27,6 +27,7 @@ message Envelope {
     Identity        identity          = 6;
     LinkTestRequest link_test_request = 7;
     LinkTestFrame   link_test_frame   = 8;
+    EnterBootloaderRequest enter_bootloader_request = 9;
 
     // trace feature: 30..59
     trace.WatchRequest       watch_request        = 30;
@@ -88,6 +89,11 @@ message Identity {
 message LinkTestRequest {
   uint32 payload_bytes = 1;   // 1..256
   uint32 frame_count   = 2;   // 1..1000000
+}
+
+// Restart the device into its bootloader for a firmware update. Answered
+// with Response; the restart follows the reply (fw~conn_server_009).
+message EnterBootloaderRequest {
 }
 
 // One throughput-test frame; payload byte i is (seq + i) & 0xFF, so the host

@@ -77,7 +77,7 @@ The project uses **spec-driven development with end-to-end traceability** via
 │   │   │       ├── proto/            shared.proto + trace.proto (framework schema)
 │   │   │       ├── hw/               Channelized HW modules:
 │   │   │       │   ├── systemClock/  systemClock_init (single-instance)
-│   │   │       │   ├── GPIO/  ADC/  DMA/  SPI/  I2C/  TIM/  USB/  OPAMP/  CORDIC/  CRC/  (hw-layer drivers)
+│   │   │       │   ├── GPIO/  ADC/  DMA/  SPI/  I2C/  TIM/  USB/  OPAMP/  CORDIC/  CRC/  bootloader/  (hw-layer drivers)
 │   │   │       │   ├── sim/          Sim-driver helpers (irq/, ports/)
 │   │   │       │   └── stm32g4/      Family glue (system_, syscalls, sysmem)
 │   │   │       ├── io/               IO-layer drivers (AS5048, SK6805, serial,
@@ -251,7 +251,7 @@ sufficient to make the tooling aware of a new topic.
   method (`fw~mc_010`, `fw~mc_017`) deferred on `docs/motor-sprint.md` as
   the sensorless start-up ramp:
   - `hal/` — `adc`, `spi`, `tim`, `gpio`, `dma`, `usb`, `opamp`, `i2c`,
-    `cordic`, `crc` (one
+    `cordic`, `crc`, `bootloader` (one
     file per peripheral, per-peripheral sub-topic IDs).
   - `est/encoder.md` (AS5048) + `est/rotor.md` (app_rotorEstimation,
     three-state observer: angle, velocity, unmodelled torque),
@@ -260,7 +260,7 @@ sufficient to make the tooling aware of a new topic.
     `obs/rgb_led_ring.md` (app_rgbLedRing), `ui/switch.md` (dev_switch),
     `conn/serial.md` (IO_serial over USB CDC), `conn/proto.md`,
     `conn/server.md` (request dispatch, the Command plane, the motor
-    rating report) + `conn/trace.md` (`fw~conn_trace_*`),
+    rating report, the bootloader entry request) + `conn/trace.md` (`fw~conn_trace_*`),
     `ops/sequence-player.md` (app_sequencer), `io/i2c.md` (IO_i2c) +
     `io/bridge.md` (IO_bridge three-phase actuation + current sense),
     `pd/cypd3177.md` (lib_CYPD3177 + dev_CYPD3177 USB-PD sink monitoring),
@@ -296,7 +296,11 @@ sufficient to make the tooling aware of a new topic.
     interrupt-share bullet is bench-only);
   - a `fw~`/`app~` spec written ahead of its code (`-impl, -test`) and
     named in `docs/motor-sprint.md`: the V/f method (`fw~mc_010`,
-    `fw~mc_017`), which also leaves `sys~mc_005` covered shallow.
+    `fw~mc_017`), which also leaves `sys~mc_005` covered shallow;
+  - the firmware update over USB, in progress on the `usb_dfu` work:
+    `sys~conn_005` (no app side yet) and `fw~hal_bootloader_002`/`_003`
+    (the start of the ROM bootloader and the firmware's start after it,
+    awaiting their bench check).
 
   Requirements only the hardware can show are covered by the bench
   checks under `tools/bench/`, each with a dated record under

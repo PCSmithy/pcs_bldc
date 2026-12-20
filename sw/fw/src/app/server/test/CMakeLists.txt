@@ -18,6 +18,7 @@ target_link_libraries(test_app_server_config PRIVATE
   app_server           # app_server.h + transitive frame/serial/binding paths
   mock_app_motorControl   # shared shadow app_motorControl.h + setter recorders
   mock_hw_ADC          # shared shadow HW_ADC.h + injectable volts
+  hw_bootloader        # the entry the config names
   lib_build
   lib_utils
   freertos_host_hooks

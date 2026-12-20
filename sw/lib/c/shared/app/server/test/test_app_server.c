@@ -127,8 +127,28 @@ static void stubSetSamplerMasked(bool masked)
     }
 }
 
+// Bootloader entry: the board's verdict, and the entries asked for.
+static bool     bootloaderAllowed;
+static uint32_t bootloaderEntries;
+
+static bool stubBootloaderEntryAllowed(shared_Response * const response)
+{
+    if (!bootloaderAllowed)
+    {
+        (void) strcpy(response->cause, "bridge enabled");
+    }
+    return bootloaderAllowed;
+}
+
+static void stubEnterBootloader(void)
+{
+    bootloaderEntries++;
+}
+
 void setUp(void)
 {
+    bootloaderAllowed = true;
+    bootloaderEntries = 0U;
     static const HW_CRC_config_S crcConfig = { 0 };
     (void) HW_CRC_init(&crcConfig);
     HW_USB_sim_reset();
@@ -177,6 +197,8 @@ void setUp(void)
         .prepareCommand = stubPrepareCommand,
         .buildTelemetry = stubBuildTelemetry,
         .setSamplerMasked = stubSetSamplerMasked,
+        .bootloaderEntryAllowed = stubBootloaderEntryAllowed,
+        .enterBootloader        = stubEnterBootloader,
     };
     TEST_ASSERT_TRUE(app_server_init(&serverConfig));
 }
@@ -2257,6 +2279,169 @@ static void test_held_reply_dies_with_the_session(void)
     TEST_ASSERT_EQUAL_UINT32(0U, collectReplies(replies, 8U));
 }
 
+/* ---- bootloader entry ---- */
+
+// Send an EnterBootloaderRequest, run the pass that answers it, and return
+// the verdict.
+static shared_Response requestBootloader(uint32_t requestId)
+{
+    shared_Envelope req = shared_Envelope_init_zero;
+    req.request_id = requestId;
+    req.which_payload = shared_Envelope_enter_bootloader_request_tag;
+    injectEnvelope(&req);
+    app_server_run1ms();
+
+    shared_Envelope replies[4];
+    TEST_ASSERT_EQUAL_UINT32(1U, collectReplies(replies, 4U));
+    TEST_ASSERT_EQUAL_UINT32(requestId, replies[0].request_id);
+    TEST_ASSERT_EQUAL(shared_Envelope_response_tag, replies[0].which_payload);
+    return replies[0].payload.response;
+}
+
+static void runPasses(uint32_t passes)
+{
+    for (uint32_t i = 0U; i < passes; i++)
+    {
+        app_server_run1ms();
+    }
+}
+
+// [test->fw~conn_server_009~1] entry is asked for once, on the 100th pass
+// after the one that wrote the reply
+static void test_bootloader_entry_follows_the_reply_by_100_passes(void)
+{
+    stubTelemetryValid = false;
+    TEST_ASSERT_TRUE(requestBootloader(80U).accepted);
+
+    runPasses(APP_SERVER_BOOTLOADER_DELAY_TICKS - 1U);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+    runPasses(1U);
+    TEST_ASSERT_EQUAL_UINT32(1U, bootloaderEntries);
+    runPasses(2U * APP_SERVER_BOOTLOADER_DELAY_TICKS);
+    TEST_ASSERT_EQUAL_UINT32(1U, bootloaderEntries);
+}
+
+// [test->fw~conn_server_009~1] the count runs on with the host gone
+static void test_bootloader_entry_survives_a_disconnect(void)
+{
+    stubTelemetryValid = false;
+    TEST_ASSERT_TRUE(requestBootloader(81U).accepted);
+
+    HW_USB_sim_setConnected(false);
+    runPasses(APP_SERVER_BOOTLOADER_DELAY_TICKS - 1U);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+    runPasses(1U);
+    TEST_ASSERT_EQUAL_UINT32(1U, bootloaderEntries);
+}
+
+// [test->fw~conn_server_009~1] a held reply holds the count: the 100 passes
+// run from the pass that hands it to the transport
+static void test_bootloader_count_starts_when_a_held_reply_leaves(void)
+{
+    stubTelemetryValid = false;
+    HW_USB_sim_setTxAccepting(false);
+    shared_Envelope req = shared_Envelope_init_zero;
+    req.request_id = 82U;
+    req.which_payload = shared_Envelope_enter_bootloader_request_tag;
+    injectEnvelope(&req);
+    runPasses(50U);                       // the reply waits for room
+    TEST_ASSERT_EQUAL_UINT32(0U, HW_USB_sim_txLen());
+
+    HW_USB_sim_setTxAccepting(true);
+    runPasses(1U);                        // the reply leaves
+    TEST_ASSERT_TRUE(HW_USB_sim_txLen() > 0U);
+    runPasses(APP_SERVER_BOOTLOADER_DELAY_TICKS - 1U);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+    runPasses(1U);
+    TEST_ASSERT_EQUAL_UINT32(1U, bootloaderEntries);
+}
+
+// [test->fw~conn_server_009~1] a reply that dies with its session takes the
+// entry with it, and the service is free for the next host
+static void test_bootloader_entry_dies_with_a_held_reply(void)
+{
+    stubTelemetryValid = false;
+    HW_USB_sim_setTxAccepting(false);
+    shared_Envelope req = shared_Envelope_init_zero;
+    req.request_id = 83U;
+    req.which_payload = shared_Envelope_enter_bootloader_request_tag;
+    injectEnvelope(&req);
+    runPasses(1U);
+
+    HW_USB_sim_setConnected(false);
+    runPasses(1U);
+    HW_USB_sim_setTxAccepting(true);
+    HW_USB_sim_setConnected(true);
+    runPasses(2U * APP_SERVER_BOOTLOADER_DELAY_TICKS);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+
+    resetTx();
+    TEST_ASSERT_TRUE(requestBootloader(84U).accepted);
+}
+
+// [test->fw~conn_server_009~1] the board's refusal rejects the request with
+// its cause and asks for no entry
+static void test_bootloader_request_rejected_on_the_boards_verdict(void)
+{
+    stubTelemetryValid = false;
+    bootloaderAllowed = false;
+    const shared_Response verdict = requestBootloader(85U);
+    TEST_ASSERT_FALSE(verdict.accepted);
+    TEST_ASSERT_EQUAL_STRING("bridge enabled", verdict.cause);
+
+    runPasses(2U * APP_SERVER_BOOTLOADER_DELAY_TICKS);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+}
+
+// [test->fw~conn_server_009~1] a server with no bootloader entry configured
+// rejects the request
+static void test_bootloader_request_rejected_without_an_entry(void)
+{
+    stubTelemetryValid = false;
+    serverConfig.bootloaderEntryAllowed = NULL;
+    serverConfig.enterBootloader = NULL;
+    const shared_Response verdict = requestBootloader(86U);
+    TEST_ASSERT_FALSE(verdict.accepted);
+    TEST_ASSERT_EQUAL_STRING("unsupported request", verdict.cause);
+
+    runPasses(2U * APP_SERVER_BOOTLOADER_DELAY_TICKS);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+}
+
+// [test->fw~conn_server_009~1] a request while an entry is on its way is
+// rejected, and the first entry still comes once, on time
+static void test_bootloader_request_rejected_while_an_entry_is_pending(void)
+{
+    stubTelemetryValid = false;
+    TEST_ASSERT_TRUE(requestBootloader(87U).accepted);
+
+    const shared_Response second = requestBootloader(88U);   // one pass of the count
+    TEST_ASSERT_FALSE(second.accepted);
+    TEST_ASSERT_EQUAL_STRING("bootloader entry pending", second.cause);
+
+    runPasses(APP_SERVER_BOOTLOADER_DELAY_TICKS - 2U);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+    runPasses(1U);
+    TEST_ASSERT_EQUAL_UINT32(1U, bootloaderEntries);
+}
+
+// [test->fw~conn_server_009~1] the board's verdict is taken again when the
+// count ends: a refusal drops the entry, and a later request is accepted
+static void test_bootloader_entry_dropped_on_a_late_refusal(void)
+{
+    stubTelemetryValid = false;
+    TEST_ASSERT_TRUE(requestBootloader(89U).accepted);
+
+    bootloaderAllowed = false;
+    runPasses(2U * APP_SERVER_BOOTLOADER_DELAY_TICKS);
+    TEST_ASSERT_EQUAL_UINT32(0U, bootloaderEntries);
+
+    bootloaderAllowed = true;
+    TEST_ASSERT_TRUE(requestBootloader(90U).accepted);
+    runPasses(APP_SERVER_BOOTLOADER_DELAY_TICKS);
+    TEST_ASSERT_EQUAL_UINT32(1U, bootloaderEntries);
+}
+
 int main(void)
 {
     UNITY_BEGIN();
@@ -2333,6 +2518,15 @@ int main(void)
     RUN_TEST(test_reply_held_until_the_transport_takes_it);
     RUN_TEST(test_two_pipelined_requests_are_both_answered);
     RUN_TEST(test_held_reply_dies_with_the_session);
+
+    RUN_TEST(test_bootloader_entry_follows_the_reply_by_100_passes);
+    RUN_TEST(test_bootloader_entry_survives_a_disconnect);
+    RUN_TEST(test_bootloader_count_starts_when_a_held_reply_leaves);
+    RUN_TEST(test_bootloader_entry_dies_with_a_held_reply);
+    RUN_TEST(test_bootloader_request_rejected_on_the_boards_verdict);
+    RUN_TEST(test_bootloader_request_rejected_without_an_entry);
+    RUN_TEST(test_bootloader_request_rejected_while_an_entry_is_pending);
+    RUN_TEST(test_bootloader_entry_dropped_on_a_late_refusal);
 
     return UNITY_END();
 }

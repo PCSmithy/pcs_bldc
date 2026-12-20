@@ -18,6 +18,10 @@ extern "C" {
 // (fw~obs_status_001).
 #define APP_SERVER_TELEMETRY_PERIOD_TICKS (100U) // TODO - make this a board-specific config parameter
 
+// Passes from an accepted EnterBootloaderRequest's reply leaving to the entry
+// (fw~conn_server_009), so the reply reaches the host first.
+#define APP_SERVER_BOOTLOADER_DELAY_TICKS (100U)
+
 // Ring storage past the budget: the ring's own 3-byte record header over the 22
 // records a millisecond can hold, plus the one slot that always stays empty.
 #define APP_SERVER_TRACE_RING_OVERHEAD_BYTES (67U)
@@ -71,6 +75,12 @@ typedef struct
     bool (*prepareCommand)(pb_istream_t * stream, const pb_field_t * field, void ** arg);
     // Fill the periodic board.Telemetry; false skips this period.
     bool (*buildTelemetry)(board_Telemetry * const telemetry);
+
+    // Bootloader entry (fw~conn_server_009), both NULL on a board without one.
+    // bootloaderEntryAllowed is the board's verdict, the cause filled on false;
+    // enterBootloader does not return on hardware.
+    bool (*bootloaderEntryAllowed)(shared_Response * const response);
+    void (*enterBootloader)(void);
 
     // Mask the cycle sampler (fw~conn_trace_004) across a one-shot write
     // (fw~conn_trace_008). NULL where the sampler cannot preempt the server.
