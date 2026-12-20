@@ -12,7 +12,8 @@ typedef struct
 
 /* Private Data Definitions */
 
-static HW_bootloader_data_S HW_bootloader_data;
+// Written and never read here: kept for the SIL, which reads it by name.
+static HW_bootloader_data_S HW_bootloader_data __attribute__((used));
 static HW_bootloader_data_S * const data = &HW_bootloader_data;
 
 /* Public Function Definitions */
