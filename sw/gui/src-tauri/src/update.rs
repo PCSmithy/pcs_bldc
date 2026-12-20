@@ -3,24 +3,18 @@
 //! into on request. The steps run against a [`Board`], so the flow is tested
 //! with no device.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use pcs_proto::shared::envelope::Payload;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::dfu;
 use crate::firmware::FirmwareState;
 use crate::protocol::{payload_kind, Client};
 use crate::session::SessionState;
 use crate::trace::TraceState;
-
-/// The ROM bootloader's USB identity.
-const DFU_VID: u16 = 0x0483;
-const DFU_PID: u16 = 0xDF11;
-
-/// How long the bootloader may take to leave USB once told to start the image.
-const LEAVE_WAIT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Timing {
@@ -139,14 +133,6 @@ pub(crate) fn run(
     }
 }
 
-fn find_bootloader() -> Option<nusb::DeviceInfo> {
-    use nusb::MaybeFuture;
-    nusb::list_devices()
-        .wait()
-        .ok()?
-        .find(|d| d.vendor_id() == DFU_VID && d.product_id() == DFU_PID)
-}
-
 /// The app's session and the USB bus.
 struct AppBoard {
     app: AppHandle,
@@ -168,47 +154,19 @@ impl Board for AppBoard {
     }
 
     fn open_bootloader(&mut self) -> Bootloader {
-        use nusb::MaybeFuture;
-        let Some(info) = find_bootloader() else {
-            return Bootloader::NotFound;
-        };
-        let opened = info.open().wait().map_err(dfu_nusb::Error::from).and_then(|device| {
-            let interface = device.claim_interface(0).wait()?;
-            pollster::block_on(dfu_nusb::DfuNusb::open(device, interface, 0))
-        });
-        match opened {
-            Ok(device) => {
+        match dfu::open() {
+            dfu::Open::Device(device) => {
                 self.device = Some(device);
                 Bootloader::Open
             }
-            // Windows: no WinUSB driver bound to the device.
-            Err(_) => Bootloader::NotAccessible,
+            dfu::Open::NotFound => Bootloader::NotFound,
+            dfu::Open::NotAccessible => Bootloader::NotAccessible,
         }
     }
 
-    fn write(&mut self, image: &[u8], mut written: Box<dyn FnMut(usize) + Send>) -> Result<(), String> {
+    fn write(&mut self, image: &[u8], written: Box<dyn FnMut(usize) + Send>) -> Result<(), String> {
         let device = self.device.take().ok_or("bootloader not open")?;
-        let done = Arc::new(AtomicUsize::new(0));
-        let counter = done.clone();
-        let mut dfu = device.into_sync_dfu();
-        dfu.with_progress(move |bytes| {
-            written(counter.fetch_add(bytes, Ordering::Relaxed) + bytes);
-        });
-        // The start command is the last transfer, and the device leaves USB
-        // under it: an error there, with every byte written, is that leaving.
-        if let Err(e) = dfu.download_from_slice(image) {
-            if done.load(Ordering::Relaxed) < image.len() {
-                return Err(e.to_string());
-            }
-        }
-        let deadline = Instant::now() + LEAVE_WAIT;
-        while find_bootloader().is_some() {
-            if Instant::now() >= deadline {
-                return Err("the bootloader did not start the image".into());
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        Ok(())
+        dfu::write(device, image, written)
     }
 
     fn reopen_session(&mut self, port: &str) -> Result<String, String> {
@@ -229,7 +187,7 @@ pub struct UpdateState(AtomicBool);
 // [impl->app~views_029~1]
 #[tauri::command]
 pub async fn bootloader_present() -> bool {
-    tauri::async_runtime::spawn_blocking(|| find_bootloader().is_some())
+    tauri::async_runtime::spawn_blocking(|| dfu::present())
         .await
         .unwrap_or(false)
 }

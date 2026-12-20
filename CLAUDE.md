@@ -148,7 +148,8 @@ The project uses **spec-driven development with end-to-end traceability** via
     ├── generate_proto.sh Regenerate the nanopb protocol bindings manually
     ├── pcs_client.py     Reference host client (protocol decode over serial)
     ├── pcs_client_gen/   Python protobuf bindings for pcs_client.py
-    ├── bench/            Bench checks (cycle_timing.py), records in docs/bench/
+    ├── bench/            Bench checks (cycle_timing.py, firmware_update.py),
+    │                     records in docs/bench/
     ├── cubemx_to_channels.py
     │                     Generate HW_*_channels.cubemx.h from CubeMX main.c
     ├── convert_cubemx_to_canonical.sh
@@ -297,17 +298,14 @@ sufficient to make the tooling aware of a new topic.
     interrupt-share bullet is bench-only);
   - a `fw~`/`app~` spec written ahead of its code (`-impl, -test`) and
     named in `docs/motor-sprint.md`: the V/f method (`fw~mc_010`,
-    `fw~mc_017`), which also leaves `sys~mc_005` covered shallow;
-  - the firmware update over USB, in progress on the `usb_dfu` work:
-    `sys~conn_005` (no system-level test yet) and
-    `fw~hal_bootloader_002`/`_003`
-    (the start of the ROM bootloader and the firmware's start after it,
-    awaiting their bench check).
+    `fw~mc_017`), which also leaves `sys~mc_005` covered shallow.
 
   Requirements only the hardware can show are covered by the bench
   checks under `tools/bench/`, each with a dated record under
   `docs/bench/` (`docs/spec-system.md`, Coverage rule): `sys~mc_006`,
-  `fw~hal_adc_011` and `fw~hal_adc_012` by `cycle_timing.py`.
+  `fw~hal_adc_011` and `fw~hal_adc_012` by `cycle_timing.py`;
+  `sys~conn_005`, `fw~hal_bootloader_002` and `fw~hal_bootloader_003` by
+  `firmware_update.py`.
 
   Anything else — a dangling tag, a stale ID, an implemented spec that
   lost its coverage — is a regression to investigate. Both `[test->]` and

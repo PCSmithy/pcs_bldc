@@ -2,6 +2,7 @@
 
 mod command;
 mod config;
+mod dfu;
 mod emitter;
 mod firmware;
 mod protocol;
