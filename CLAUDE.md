@@ -276,8 +276,10 @@ sufficient to make the tooling aware of a new topic.
   signal picker + identity gate + trace client, plots with decimation +
   render budget, cursor + comparison anchor/deltas, table + value
   rendering, timeline, watch panel, workspace + widget titles, the board
-  command plane, the Command and Sequence widgets, capture export). All
-  impl- and test-covered. `[impl->]`/`[test->]` tags live in `.js`
+  command plane, the Command and Sequence widgets, capture export,
+  firmware update over USB DFU). All impl- and test-covered except the
+  firmware update (`app~conn_005`..`007`, `app~views_029`/`_030`), written
+  ahead of its code. `[impl->]`/`[test->]` tags live in `.js`
   and `.py` files too, and the UI verification surface is the playwright
   suite `sw/gui/tests/test_views.py` (over the devmock).
 - `tools/validate-specs.py` must be clean. Trace with
@@ -298,7 +300,8 @@ sufficient to make the tooling aware of a new topic.
     named in `docs/motor-sprint.md`: the V/f method (`fw~mc_010`,
     `fw~mc_017`), which also leaves `sys~mc_005` covered shallow;
   - the firmware update over USB, in progress on the `usb_dfu` work:
-    `sys~conn_005` (no app side yet) and `fw~hal_bootloader_002`/`_003`
+    `sys~conn_005` and its `app~` specs (the app side not built yet) and
+    `fw~hal_bootloader_002`/`_003`
     (the start of the ROM bootloader and the firmware's start after it,
     awaiting their bench check).
 

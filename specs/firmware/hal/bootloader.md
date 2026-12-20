@@ -9,7 +9,7 @@ The `HW_bootloader` driver is the hw-layer path into the MCU's ROM system
 bootloader, which serves USB DFU. The sim holds the marker in driver
 state, records the reset, and returns from both calls.
 
-See also: [[firmware-update]] (sys~conn_005~1), [[server]]
+See also: [[../../system/conn/firmware-update]] (sys~conn_005~1), [[server]]
 (fw~conn_server_009~1, the request that asks for entry).
 
 ## Bootloader entry
