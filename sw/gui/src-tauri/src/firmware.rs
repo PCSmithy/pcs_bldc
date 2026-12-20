@@ -18,6 +18,10 @@ const ENUM_ARRAY_THRESHOLD: usize = 64;
 /// is 22; the cap only guards against a corrupt/missing terminator.
 const IDENTITY_READ_CAP: usize = 64;
 
+/// The device's flash: a firmware image is the loadable segments in here.
+const FLASH_START: u64 = 0x0800_0000;
+const FLASH_END: u64 = 0x0802_0000;
+
 pub struct LoadedFirmware {
     map: dwarf_map::DwarfMap,
     pub build_id: String,
@@ -25,6 +29,9 @@ pub struct LoadedFirmware {
     /// Section ranges of the image with their writability, for the
     /// read-only distinction.
     section_ranges: Vec<(u64, u64, bool)>,
+    /// The flash image, from the same read of the file as `build_id`; absent
+    /// for a file with nothing to load into flash.
+    pub image: Option<Vec<u8>>,
 }
 
 #[derive(Default)]
@@ -34,6 +41,8 @@ pub struct FirmwareState(pub Mutex<Option<LoadedFirmware>>);
 pub struct ElfInfo {
     pub build_id: String,
     pub signal_count: usize,
+    /// Size of the firmware image the file holds, absent with none.
+    pub image_bytes: Option<usize>,
 }
 
 #[derive(serde::Serialize)]
@@ -72,6 +81,35 @@ fn section_ranges(file: &object::File) -> Vec<(u64, u64, bool)> {
             (s.address(), s.address() + s.size(), writable)
         })
         .collect()
+}
+
+/// The flash image of an ELF file's bytes: each loadable segment whose load
+/// address lies in flash, at that address, the rest `0xFF` up to the last
+/// one's end. The load address is the physical one: initialized data runs
+/// in RAM and loads behind the code.
+// [impl->app~conn_005~1]
+pub fn flash_image(file: &[u8]) -> Option<Vec<u8>> {
+    use object::elf::{FileHeader32, PT_LOAD};
+    use object::read::elf::{FileHeader, ProgramHeader};
+    use object::Endianness;
+
+    let header = FileHeader32::<Endianness>::parse(file).ok()?;
+    let endian = header.endian().ok()?;
+    let mut image: Vec<u8> = Vec::new();
+    for segment in header.program_headers(endian, file).ok()? {
+        let start = u64::from(segment.p_paddr(endian));
+        let Ok(bytes) = segment.data(endian, file) else { continue };
+        let end = start + bytes.len() as u64;
+        if segment.p_type(endian) != PT_LOAD || bytes.is_empty() || start < FLASH_START || end > FLASH_END {
+            continue;
+        }
+        let (offset, last) = ((start - FLASH_START) as usize, (end - FLASH_START) as usize);
+        if image.len() < last {
+            image.resize(last, 0xFF);
+        }
+        image[offset..last].copy_from_slice(bytes);
+    }
+    (!image.is_empty()).then_some(image)
 }
 
 fn leaf_kind(leaf: dwarf_map::Leaf) -> &'static str {
@@ -136,12 +174,14 @@ impl LoadedFirmware {
         let object = object::File::parse(&*image).map_err(|e| format!("parse image: {e}"))?;
         let build_id = read_identity(&object, addr)?;
         let sections = section_ranges(&object);
+        let flash = flash_image(&image);
         let enumeration = map.enumerate_leaves(ENUM_ARRAY_THRESHOLD, &[]);
         Ok(Self {
             map,
             build_id,
             signal_paths: enumeration.paths,
             section_ranges: sections,
+            image: flash,
         })
     }
 
@@ -245,6 +285,7 @@ pub fn load_elf(state: State<FirmwareState>, path: String) -> Result<ElfInfo, St
     let info = ElfInfo {
         build_id: loaded.build_id.clone(),
         signal_count: loaded.signal_paths.len(),
+        image_bytes: loaded.image.as_ref().map(Vec::len),
     };
     *state.0.lock().map_err(|_| "firmware state poisoned")? = Some(loaded);
     Ok(info)
@@ -283,6 +324,55 @@ pub fn list_signals(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A little-endian ELF32 of `segments`: (type, physical address, bytes).
+    fn elf32(segments: &[(u32, u32, &[u8])]) -> Vec<u8> {
+        const EHDR: usize = 52;
+        const PHDR: usize = 32;
+        let mut file = vec![0u8; EHDR + PHDR * segments.len()];
+        file[..7].copy_from_slice(&[0x7F, b'E', b'L', b'F', 1, 1, 1]);
+        file[16..18].copy_from_slice(&2u16.to_le_bytes()); // ET_EXEC
+        file[18..20].copy_from_slice(&40u16.to_le_bytes()); // EM_ARM
+        file[20..24].copy_from_slice(&1u32.to_le_bytes());
+        file[28..32].copy_from_slice(&(EHDR as u32).to_le_bytes()); // e_phoff
+        file[40..42].copy_from_slice(&(EHDR as u16).to_le_bytes());
+        file[42..44].copy_from_slice(&(PHDR as u16).to_le_bytes());
+        file[44..46].copy_from_slice(&(segments.len() as u16).to_le_bytes());
+        for (i, &(kind, paddr, bytes)) in segments.iter().enumerate() {
+            let at = EHDR + PHDR * i;
+            let offset = file.len() as u32;
+            let size = bytes.len() as u32;
+            // p_type, p_offset, p_vaddr (RAM for every segment), p_paddr, p_filesz, p_memsz
+            for (field, value) in [kind, offset, 0x2000_0000, paddr, size, size].into_iter().enumerate() {
+                file[at + 4 * field..at + 4 * field + 4].copy_from_slice(&value.to_le_bytes());
+            }
+            file.extend_from_slice(bytes);
+        }
+        file
+    }
+
+    const PT_LOAD: u32 = 1;
+    const PT_NOTE: u32 = 4;
+
+    // [test->app~conn_005~1] initialized data that runs in RAM sits in the
+    // image at its load address, and the gap before it reads 0xFF.
+    #[test]
+    fn the_image_holds_each_flash_segment_at_its_load_address() {
+        let file = elf32(&[
+            (PT_LOAD, 0x0800_0000, &[1, 2, 3, 4]),
+            (PT_LOAD, 0x0800_0008, &[9, 8]),
+            (PT_NOTE, 0x0800_0010, &[7, 7]),
+            (PT_LOAD, 0x2000_0000, &[5, 5]),
+        ]);
+        assert_eq!(flash_image(&file), Some(vec![1, 2, 3, 4, 0xFF, 0xFF, 0xFF, 0xFF, 9, 8]));
+    }
+
+    // [test->app~conn_005~1]
+    #[test]
+    fn a_file_with_nothing_in_flash_holds_no_image() {
+        assert_eq!(flash_image(&elf32(&[(PT_LOAD, 0x2000_0000, &[1, 2])])), None);
+        assert_eq!(flash_image(b"MZ not an ELF at all"), None);
+    }
 
     // [test->app~obs_001~1] enumerator values reach the frontend in the
     // wire's unsigned domain: a signed-parsed -1 in a 1-byte enum names the
