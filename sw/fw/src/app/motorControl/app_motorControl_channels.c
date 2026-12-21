@@ -42,7 +42,7 @@ static const app_motorControl_channelConfig_S app_motorControl_channelConfig[] =
             .coggingKff = 1.0f,
             .positionKp_perSec = 30.0f,
             .positionKi_perSec2 = 90.0f,
-            .maxPosition_rad = 20.0f * PI,   // ten turns either side of the enable point
+            .maxPosition_rad = 2000.0f * PI,   // 1000 turns either side of the enable point: float resolution there is 0.03 deg
         },
         .defaultMode = APP_MOTORCONTROL_MODE_FOC_POSITION,   // the dial moves a position; a host Command selects any method
         .prechargeTime_ms = 5U,   // bootstrap caps through the gate driver's own diodes

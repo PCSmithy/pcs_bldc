@@ -9,8 +9,8 @@
 
 /* Defines */
 
-// Dial travel (degrees of accumulated rotation) that maps to full scale in
-// either direction: half a turn from zero pegs the command at +/-1.
+// Dial travel (degrees of accumulated rotation) that maps to full scale of
+// the speed demand in either direction: half a turn from zero pegs it at +/-1.
 #define APP_USERCONTROLS_DIAL_ACCUM_RANGE_DEG (180.0f)
 
 // Button hold (ms) that triggers the fault-clear gesture (fw~mc_007). A press
@@ -43,9 +43,11 @@ typedef struct
     // Sticky signed dial accumulator (push this process to a future
     // dev_encoder): wrapped raw deltas accumulate into dialAccum_deg, clamped
     // to +/-APP_USERCONTROLS_DIAL_ACCUM_RANGE_DEG; dialCommand is that
-    // accumulator normalized to [-1, +1].
+    // accumulator normalized to [-1, +1]. dialTravel_deg accumulates the same
+    // deltas unclamped: the position request, one dial turn per rotor turn.
     float32_t dialPrevRaw_deg;
     float32_t dialAccum_deg;
+    float32_t dialTravel_deg;
     float32_t dialCommand;
     bool isButtonPressedPrev;
 
@@ -70,9 +72,8 @@ typedef struct
 
 /* Private Function Declarations */
 static float32_t app_userControls_private_readAngleDeg(IO_AS5048_channel_E channel);
-static float32_t app_userControls_private_dialAccumulate(float32_t * const accum_deg,
-                                                         float32_t * const prevRaw_deg,
-                                                         const float32_t raw_deg);
+static float32_t app_userControls_private_dialDelta(float32_t * const prevRaw_deg, const float32_t raw_deg);
+static float32_t app_userControls_private_dialAccumulate(float32_t * const accum_deg, const float32_t delta_deg);
 
 /* Private Data Definitions */
 static app_userControls_data_S app_userControls_data;
@@ -86,15 +87,9 @@ static float32_t app_userControls_private_readAngleDeg(IO_AS5048_channel_E chann
     return deg;
 }
 
-// Fold one cycle's dial movement into a sticky, clamped, signed accumulator
-// and return the command normalized to [-1, +1]. Adapted from
-// app_rgbLedRing's walkAdvance: the raw-angle delta is wrapped across the
-// 0/360 seam so multi-turn winding accumulates, and the accumulator pegs at
-// the rails until wound back the other way.
-// [impl->fw~mc_008~1]
-static float32_t app_userControls_private_dialAccumulate(float32_t * const accum_deg,
-                                                         float32_t * const prevRaw_deg,
-                                                         const float32_t raw_deg)
+// One cycle's dial movement, wrapped across the 0/360 seam so multi-turn
+// winding accumulates. Adapted from app_rgbLedRing's walkAdvance.
+static float32_t app_userControls_private_dialDelta(float32_t * const prevRaw_deg, const float32_t raw_deg)
 {
     float32_t delta_deg = raw_deg - *prevRaw_deg;
     if (delta_deg > 180.0f)
@@ -107,6 +102,15 @@ static float32_t app_userControls_private_dialAccumulate(float32_t * const accum
     }
     *prevRaw_deg = raw_deg;
 
+    return delta_deg;
+}
+
+// Fold one cycle's dial movement into a sticky, clamped, signed accumulator
+// and return the command normalized to [-1, +1]: the accumulator pegs at the
+// rails until wound back the other way.
+// [impl->fw~mc_008~1]
+static float32_t app_userControls_private_dialAccumulate(float32_t * const accum_deg, const float32_t delta_deg)
+{
     *accum_deg += delta_deg;
     if (*accum_deg > APP_USERCONTROLS_DIAL_ACCUM_RANGE_DEG)
     {
@@ -228,6 +232,7 @@ void app_userControls_run1ms(void)
                 data->mode = APP_USERCONTROLS_MODE_VELOCITY;
                 data->dialPrevRaw_deg = data->dialAngleRaw_deg;
                 data->dialAccum_deg   = 0.0f;
+                data->dialTravel_deg  = 0.0f;
                 app_motorControl_setMode(data->config->motor, motor.selectedMode);
             }
         }
@@ -236,11 +241,11 @@ void app_userControls_run1ms(void)
         // stop leaves them where they stand.
         if (data->mode == APP_USERCONTROLS_MODE_VELOCITY)
         {
-            data->dialCommand = app_userControls_private_dialAccumulate(&data->dialAccum_deg,
-                                                                        &data->dialPrevRaw_deg,
-                                                                        data->dialAngleRaw_deg);
+            const float32_t delta_deg = app_userControls_private_dialDelta(&data->dialPrevRaw_deg, data->dialAngleRaw_deg);
+            data->dialCommand = app_userControls_private_dialAccumulate(&data->dialAccum_deg, delta_deg);
+            data->dialTravel_deg += delta_deg;
             data->velocityRequest_radPerSec = data->dialCommand * APP_MOTORCONTROL_MAX_VELOCITY_RAD_PER_SEC;
-            data->positionRequest_rad = DEG_TO_RAD(data->dialAccum_deg);   // half a turn each way
+            data->positionRequest_rad = DEG_TO_RAD(data->dialTravel_deg);   // motor control bounds it (fw~mc_031)
         }
 
         // Write a target only when the dial moved past its deadband under an
