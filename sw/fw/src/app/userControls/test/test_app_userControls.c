@@ -236,6 +236,29 @@ static void test_a_method_change_writes_no_stale_dial_target(void)
     TEST_ASSERT_FLOAT_WITHIN(1e-3f, (110.0f / 180.0f) * TEST_MAX_VEL, mock_app_motorControl_lastVelocity);
 }
 
+// Under the position method the dial's travel is the position target, turn for
+// turn, past the half turn that saturates the speed demand.
+static void test_dial_travel_past_a_turn_moves_the_position_target(void)
+{
+    setMotor(APP_MOTORCONTROL_MODE_OFF, APP_MOTORCONTROL_STATE_DISABLED, APP_MOTORCONTROL_MODE_FOC_POSITION);
+    passes(1U);
+    tap();
+    setMotor(APP_MOTORCONTROL_MODE_FOC_POSITION, APP_MOTORCONTROL_STATE_ENABLED, APP_MOTORCONTROL_MODE_FOC_POSITION);
+    for (uint32_t step = 1U; step <= 8U; step++)             // two turns forward, 90 degrees a pass
+    {
+        setDial_deg((float32_t)((30U + (90U * step)) % 360U));
+        passes(1U);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, DEG_TO_RAD(720.0f), mock_app_motorControl_lastPosition);
+
+    for (uint32_t step = 1U; step <= 12U; step++)            // three turns back
+    {
+        setDial_deg((float32_t)((30U + 3600U - (90U * step)) % 360U));
+        passes(1U);
+    }
+    TEST_ASSERT_FLOAT_WITHIN(1e-3f, DEG_TO_RAD(-360.0f), mock_app_motorControl_lastPosition);
+}
+
 // Dial movement inside the deadband writes nothing.
 static void test_dial_jitter_inside_the_deadband_writes_nothing(void)
 {
@@ -258,6 +281,7 @@ int main(void)
     RUN_TEST(test_a_tap_stops_a_requested_drive_before_its_enable);
     RUN_TEST(test_a_tap_starts_the_selected_method_and_the_next_stops);
     RUN_TEST(test_a_method_change_writes_no_stale_dial_target);
+    RUN_TEST(test_dial_travel_past_a_turn_moves_the_position_target);
     RUN_TEST(test_dial_jitter_inside_the_deadband_writes_nothing);
     return UNITY_END();
 }

@@ -128,7 +128,8 @@ export function positionTrajectory(points, duration_ms, info, step_ms = Math.max
 const rateLimitHint = () => "per second · empty or 0 steps";
 
 /** One row per setpoint kind. A position's rate limit is its velocity limit,
- *  zero the maximum; `fallback` bounds the chart with no rating reported. */
+ *  zero the maximum; `fallback` bounds the chart with no rating reported;
+ *  `defaultRange` is the chart's vertical range until one is set. */
 export const SETPOINT_KINDS = {
   velocity: {
     unit: "rad/s", limitUnit: "rad/s²", limitLabel: "rate limit", limitZero: "step", fallback: 50,
@@ -150,6 +151,7 @@ export const SETPOINT_KINDS = {
   },
   position: {
     unit: "rad", limitUnit: "rad/s", limitLabel: "velocity limit", limitZero: "max", fallback: 62.83,
+    defaultRange: 62.83,
     modes: ["MODE_FOC_POSITION"],
     rating: (info) => info?.max_position_rad,
     extras: [ACCEL, AT_POINT],

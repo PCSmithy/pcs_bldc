@@ -1,7 +1,8 @@
 // Sequence widget: a timed setpoint sequence under one mode, edited as
 // points on a chart (time from start × setpoint, bounded by the mode's
-// rating), run on the board as one Command ending in a stop at the
-// duration, its progress marked from the board's reported elapsed time.
+// rating, drawn over a settable range), run on the board as one Command
+// ending in a stop at the duration, its progress marked from the board's
+// reported elapsed time.
 // The chart draws the written targets as a zero-order hold and the kind's
 // target in effect (setpoints.js); a mode of another setpoint kind clears
 // the points. Named sequences live in the workspace.
@@ -91,10 +92,13 @@ export function buildSequenceCommand(cfg) {
 }
 
 export class SequenceWidget {
-  /** cfg: { id, mode, duration_ms, points: [{ t_ms, value, limit, ...extra limit fields }] } */
+  /** cfg: { id, mode, duration_ms, ranges: { [kind]: range }, points: [{ t_ms, value, limit, ...extra limit fields }] } */
   constructor(cfg, hooks) {
     this.cfg = cfg;
     this.cfg.mode = isSequenceMode(cfg.mode) ? cfg.mode : "MODE_FOC_VELOCITY";
+    this.cfg.ranges = Object.fromEntries(
+      Object.entries(cfg.ranges && typeof cfg.ranges === "object" ? cfg.ranges : {}).filter(([, v]) => Number.isFinite(v) && v > 0),
+    );
     this.cfg.duration_ms = Number.isFinite(cfg.duration_ms) ? heldDuration(cfg.duration_ms) : DEFAULT_DURATION_MS;
     this.cfg.points = this.held(cfg.points);
     Object.defineProperty(this.cfg, "signals", { get: () => [], configurable: true, enumerable: false });
@@ -131,9 +135,33 @@ export class SequenceWidget {
     return kindFor(this.cfg.mode);
   }
 
-  /** The vertical bound: the mode's rating, else the kind's fixed fallback. */
-  yBound() {
+  /** A setpoint's bound: the mode's rating, else the kind's fixed fallback. */
+  valueBound() {
     return boundOf(this.kind(), store.motorInfo);
+  }
+
+  /** The chart's vertical range, the editor's bound: the set range, else the
+   *  kind's default, within the setpoint's bound. */
+  yBound() {
+    const b = this.valueBound();
+    return Math.min(b, this.cfg.ranges[kindOf(this.cfg.mode)] ?? this.kind().defaultRange ?? b);
+  }
+
+  /** The range widened to hold every point. */
+  fitRange() {
+    const extent = Math.max(0, ...this.cfg.points.map((p) => Math.abs(p.value)));
+    if (extent > this.yBound()) this.cfg.ranges[kindOf(this.cfg.mode)] = extent;
+  }
+
+  /** Set the range, held between the farthest point and the setpoint's bound;
+   *  no number returns it to the kind's default. */
+  setRange(range) {
+    const kind = kindOf(this.cfg.mode);
+    if (Number.isFinite(range) && range > 0) this.cfg.ranges[kind] = Math.min(this.valueBound(), range);
+    else delete this.cfg.ranges[kind];
+    this.fitRange();
+    this.hooks.onChange();
+    this.refresh(true);
   }
 
   render() {
@@ -166,6 +194,11 @@ export class SequenceWidget {
             <input class="mono" data-duration inputmode="numeric" aria-label="Duration">
             <span class="cmd-unit">ms</span>
             <span class="cmd-hint" title="The run ends with a stop at the duration">then stop</span>
+          </span>
+          <span class="cmd-input">
+            <span class="field-label">range ±</span>
+            <input class="mono" data-range inputmode="decimal" aria-label="Vertical range">
+            <span class="cmd-unit" data-range-unit></span>
           </span>
           <span class="seq-library">
             <input class="mono" data-seqname placeholder="name" aria-label="Sequence name">
@@ -220,6 +253,13 @@ export class SequenceWidget {
     duration.addEventListener("change", commitDuration);
     duration.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter") commitDuration();
+      else if (ev.key === "Escape") this.refresh(true);
+    });
+    const range = this.el.querySelector("[data-range]");
+    const commitRange = () => this.setRange(parseFloat(range.value));
+    range.addEventListener("change", commitRange);
+    range.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") commitRange();
       else if (ev.key === "Escape") this.refresh(true);
     });
     const name = this.el.querySelector("[data-seqname]");
@@ -383,14 +423,17 @@ export class SequenceWidget {
     return tidy(p);
   }
 
-  /** Points as an edit leaves them: clean, within the duration, the bound, and their limits. */
+  /** Points as a load leaves them: clean, within the duration, the setpoint's
+   *  bound, and their limits, the range widened to hold them. */
   held(points) {
-    const b = this.yBound();
-    return clean(points).map((p) => {
+    const b = this.valueBound();
+    this.cfg.points = clean(points).map((p) => {
       p.t_ms = Math.min(p.t_ms, this.cfg.duration_ms);
       p.value = clampToBound(p.value, b);
       return this.boundPoint(p);
     });
+    this.fitRange();
+    return this.cfg.points;
   }
 
   select(i) {
@@ -405,7 +448,7 @@ export class SequenceWidget {
     this.hooks.onChange();
   }
 
-  /** Move a point: time held between its neighbours', value within the bound. */
+  /** Move a point: time held between its neighbours', value within the range. */
   movePoint(i, t_ms, value) {
     const pts = this.cfg.points;
     const lo = i > 0 ? pts[i - 1].t_ms : 0;
@@ -424,11 +467,12 @@ export class SequenceWidget {
 
   /** A rating or a same-kind mode arrived: every point held within it, the selection kept. */
   rebound() {
-    const b = this.yBound();
+    const b = this.valueBound();
     for (const p of this.cfg.points) {
       p.value = clampToBound(p.value, b);
       this.boundPoint(p);
     }
+    this.fitRange();
     this.hooks.onChange();
     this.refresh();
   }
@@ -555,6 +599,10 @@ export class SequenceWidget {
     this.el.querySelector("[data-confirm-text]").textContent = `a new setpoint kind clears ${n} point${n === 1 ? "" : "s"}`;
     const duration = this.el.querySelector("[data-duration]");
     if (resync || document.activeElement !== duration) duration.value = String(this.cfg.duration_ms);
+    const range = this.el.querySelector("[data-range]");
+    if (resync || document.activeElement !== range) range.value = fmt(this.yBound());
+    range.title = `at most ${fmt(this.valueBound())} ${k.unit} · empty for the default`;
+    this.el.querySelector("[data-range-unit]").textContent = k.unit;
     const rated = Number.isFinite(k.rating(store.motorInfo));
     this.el.querySelector("[data-unit]").textContent = `${k.unit} · ±${fmt(this.yBound())}${rated ? "" : " · rating unknown"}`;
     renderSendRow(this, "[data-run]");
@@ -703,10 +751,10 @@ export class SequenceWidget {
   }
 
   toJSON() {
-    const { id, mode, duration_ms, x, y, w, h, title } = this.cfg;
+    const { id, mode, duration_ms, ranges, x, y, w, h, title } = this.cfg;
     const points = this.cfg.points.map((p) => tidy({
       t_ms: p.t_ms, value: p.value, limit: p.limit, ...Object.fromEntries(EXTRA_KEYS.map((key) => [key, p[key]])),
     }));
-    return { type: "sequence", id, mode, duration_ms, points, x, y, w, h, ...(title ? { title } : {}) };
+    return { type: "sequence", id, mode, duration_ms, ranges, points, x, y, w, h, ...(title ? { title } : {}) };
   }
 }
