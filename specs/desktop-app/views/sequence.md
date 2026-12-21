@@ -17,10 +17,12 @@ sends), [[timeline]] (the shared time axis the progress marker follows).
 
 A Sequence widget shall edit a sequence under one mode as points on a
 chart — time from start on the horizontal axis over the sequence's
-configured duration, setpoint on the vertical axis bounded by the
-reported maximum velocity, torque or position for the mode
+configured duration, setpoint on the vertical axis over the widget's
+range for the setpoint kind, a set range held between the farthest point
+and the reported maximum velocity, torque or position for the mode
 (`app~conn_004~1`, `MotorInfo`), or with none reported a fixed bound
-marked rating unknown — per the gestures below, the chart
+marked rating unknown, and an unset range the lesser of that maximum and
+62.83 rad for a position, the maximum otherwise — per the gestures below, the chart
 drawing the written targets as a zero-order hold between points and, for
 each point with a nonzero rate limit, the target in effect as a ramp at
 that limit from the previous value (`fw~mc_027~1`), and under the
@@ -31,10 +33,12 @@ point from the previous point's value and velocity (`fw~mc_031~1`).
 |---------|----------|
 | Click on empty chart | Adds a point at the pointer's time and value |
 | Click on a point | Selects it, marked; its time, value, and limits shown in an editable tooltip, a typed time or value moving it as a drag does |
-| Drag a point | Moves it, clamped to the bounds and to between its neighbours' times |
+| Drag a point | Moves it, clamped to the range and to between its neighbours' times |
 | Delete with a point selected | Removes the point, once however long the key is held; Delete on the chart never removes the widget |
 
 A point's velocity, rate and acceleration limits hold at zero or above.
+A loaded sequence's points hold within the mode's maximum and widen the
+range to the farthest of them; the workspace keeps each kind's range.
 A mode of the same setpoint kind keeps the points within its bound; a
 mode of another kind clears them, confirmed first when there are any —
 a value in one kind's unit is never read in another's.
@@ -50,6 +54,11 @@ Acceptance:
 - Two points at (0 ms, 0) and (200 ms, 10 rad/s) draw a step at 200 ms;
   with the second point's limit set to 50 rad/s², a ramp from 0 at 200 ms
   reaching 10 rad/s at 400 ms is drawn over the step.
+- Under the position method with a maximum position of 6283 rad the
+  vertical axis spans ±62.83 rad; a range of 200 spans ±200 rad and a
+  point dragged past it holds at 200 rad.
+- With a point at 150 rad, a range of 20 holds at 150 and a range of
+  99999 at 6283; loading a point at 500 rad sets the range to 500.
 - Selecting sinusoidal from field-oriented velocity keeps the points.
 - Selecting the torque method with two points asks to clear them; Keep
   leaves the mode and points; Clear relabels the vertical axis to Nm,

@@ -5042,6 +5042,43 @@ def run_sequence_widget(page):
         sp0["unit"],
     )
 
+    # ── [test->app~views_025~1] the vertical range: the kind's default under
+    #    a larger rating, set from its field, held between the farthest point
+    #    and the rating, widened by loaded points ──
+    def set_range(text):
+        page.fill(f"{seq_sel} [data-range]", text)
+        page.press(f"{seq_sel} [data-range]", "Enter")
+        return widget_eval(page, seq_id, "(w) => [w.el.querySelector('[data-range]').value, w.el.querySelector('[data-unit]').textContent]")
+
+    page.evaluate(
+        "() => { __cockpit.store.motorInfo = { ...__cockpit.store.motorInfo, max_position_rad: 6283 };"
+        " __cockpit.notify('motorInfo', __cockpit.store.motorInfo); }"
+    )
+    wide = widget_eval(page, seq_id, "(w) => [w.el.querySelector('[data-range]').value, w.el.querySelector('[data-unit]').textContent]")
+    r200 = set_range("200")
+    widget_eval(page, seq_id, "(w) => w.setPoints([{ t_ms: 0, value: 150, limit: 0 }])")
+    drag(px(0, 150), px(0, 400))
+    dragged = widget_eval(page, seq_id, "(w) => w.cfg.points[0].value")
+    widget_eval(page, seq_id, "(w) => w.setPoints([{ t_ms: 0, value: 150, limit: 0 }])")
+    r20 = set_range("20")
+    r_over = set_range("99999")
+    r_default = set_range("")
+    widget_eval(page, seq_id, "(w) => w.setPoints([{ t_ms: 0, value: 500, limit: 0 }])")
+    r_loaded = widget_eval(page, seq_id, "(w) => w.el.querySelector('[data-range]').value")
+    kept = page.evaluate(
+        "() => { let r = null; __cockpit.forEachWidget(w => { const j = w.toJSON(); if (j.type === 'sequence') r = j.ranges; }); return r; }"
+    )
+    widget_eval(page, seq_id, "(w) => { w.setPoints([]); w.setRange(NaN); }")
+    page.evaluate("() => __cockpit.api.getMotorInfo()")
+    page.wait_for_function("() => __cockpit.store.motorInfo?.max_position_rad < 100")
+    check(
+        "views_025 the range defaults to 62.83 under a 6283 rad rating; set to 200 it bounds a drag; it holds at the farthest point and at the rating; loaded points widen it; the workspace keeps it",
+        wide == ["62.83", "rad · ±62.83"] and r200 == ["200", "rad · ±200"] and dragged == 200
+        and r20[0] == "150" and r_over[0] == "6283" and r_default[0] == "150" and r_loaded == "500"
+        and kept == {"position": 500},
+        (wide, r200, dragged, r20, r_over, r_default, r_loaded, kept),
+    )
+
     # ── [test->app~views_025~1] the tooltip edits a point's velocity limit,
     #    acceleration limit, and velocity at the point (zero: max, step, stop) ──
     two_pi = 2 * math.pi
