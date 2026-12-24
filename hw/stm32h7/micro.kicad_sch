@@ -6766,10 +6766,6 @@
 		(uuid "7b4f9cdc-6ca2-4c65-acc0-116d79b8838b")
 	)
 	(no_connect
-		(at 238.76 207.01)
-		(uuid "8d27c5d6-a592-414a-9c8c-3b06868316a7")
-	)
-	(no_connect
 		(at 44.45 55.88)
 		(uuid "c6257bbc-31c7-4102-a853-d71d48e10a5f")
 	)
@@ -8145,6 +8141,16 @@
 	)
 	(wire
 		(pts
+			(xy 241.3 209.55) (xy 243.84 209.55)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "871916b8-3cb2-4472-95c7-1a5ac0a87732")
+	)
+	(wire
+		(pts
 			(xy 160.02 161.29) (xy 193.04 161.29)
 		)
 		(stroke
@@ -8925,6 +8931,16 @@
 	)
 	(wire
 		(pts
+			(xy 241.3 209.55) (xy 241.3 207.01)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "c5420452-77a2-47cf-86bb-15eb693c52af")
+	)
+	(wire
+		(pts
 			(xy 218.44 43.18) (xy 228.6 43.18)
 		)
 		(stroke
@@ -9612,6 +9628,16 @@
 			(type default)
 		)
 		(uuid "f9158f9e-56f0-4a9c-9c20-b5968bf014db")
+	)
+	(wire
+		(pts
+			(xy 241.3 207.01) (xy 238.76 207.01)
+		)
+		(stroke
+			(width 0)
+			(type default)
+		)
+		(uuid "f933a3c5-9891-49a5-9822-7b10c781fcb3")
 	)
 	(wire
 		(pts
@@ -14028,7 +14054,7 @@
 		(in_pos_files yes)
 		(dnp no)
 		(uuid "2b23f5bb-3ed9-4acf-b806-e2095c1f5508")
-		(property "Reference" "TP1"
+		(property "Reference" "TP2"
 			(at 388.874 68.58 0)
 			(show_name no)
 			(do_not_autoplace no)
@@ -14090,7 +14116,7 @@
 		(instances
 			(project "pcs_bldc_h7"
 				(path "/5fd46c36-5bf8-4b01-84ef-7a32553f026d/b7ba28d5-4882-44af-b4b7-ca000ce6725d"
-					(reference "TP1")
+					(reference "TP2")
 					(unit 1)
 				)
 			)
@@ -19348,6 +19374,85 @@
 			(project "pcs_bldc_h7"
 				(path "/5fd46c36-5bf8-4b01-84ef-7a32553f026d/b7ba28d5-4882-44af-b4b7-ca000ce6725d"
 					(reference "R6")
+					(unit 1)
+				)
+			)
+		)
+	)
+	(symbol
+		(lib_id "Connector:TestPoint_Small")
+		(at 243.84 209.55 0)
+		(unit 1)
+		(body_style 1)
+		(exclude_from_sim no)
+		(in_bom no)
+		(on_board yes)
+		(in_pos_files yes)
+		(dnp no)
+		(uuid "e5c42217-1664-4a6c-8020-99ba835ee3da")
+		(property "Reference" "TP1"
+			(at 245.364 209.55 0)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Value" "PC15"
+			(at 245.11 210.8199 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+				(justify left)
+			)
+		)
+		(property "Footprint" "TestPoint:TestPoint_Pad_1.0x1.0mm"
+			(at 248.92 209.55 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Datasheet" ""
+			(at 248.92 209.55 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(property "Description" "test point"
+			(at 243.84 209.55 0)
+			(hide yes)
+			(show_name no)
+			(do_not_autoplace no)
+			(effects
+				(font
+					(size 1.27 1.27)
+				)
+			)
+		)
+		(pin "1"
+			(uuid "bf87e75c-0002-4115-81a2-b6eadaa36d87")
+		)
+		(instances
+			(project "pcs_bldc_h7"
+				(path "/5fd46c36-5bf8-4b01-84ef-7a32553f026d/b7ba28d5-4882-44af-b4b7-ca000ce6725d"
+					(reference "TP1")
 					(unit 1)
 				)
 			)
